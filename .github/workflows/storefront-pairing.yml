@@ -1,0 +1,52 @@
+name: Storefront pairing verification
+
+on:
+  pull_request:
+    paths:
+      - '**/*pairing*'
+      - '**/pairing/**'
+      - 'apps/hub/src/app/storefronts/**'
+      - '.github/workflows/storefront-pairing.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: hub_migrator
+          POSTGRES_PASSWORD: migrator_test_password
+          POSTGRES_DB: khidi_pairing_test
+        ports:
+          - 5435:5432
+        options: >-
+          --health-cmd "pg_isready -U hub_migrator -d khidi_pairing_test"
+          --health-interval 5s --health-timeout 4s --health-retries 15
+    env:
+      DATABASE_URL: postgres://hub_app:app_test_password@127.0.0.1:5435/khidi_pairing_test
+      DATABASE_MIGRATOR_URL: postgres://hub_migrator:migrator_test_password@127.0.0.1:5435/khidi_pairing_test
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: corepack pnpm install --frozen-lockfile
+      - name: Provision application role in the disposable database
+        run: sh docker/postgres/init-roles.sh
+        env:
+          POSTGRES_USER: hub_migrator
+          POSTGRES_DB: khidi_pairing_test
+          PGPASSWORD: migrator_test_password
+          HUB_APP_DB_PASSWORD: app_test_password
+          PGHOST: 127.0.0.1
+          PGPORT: '5435'
+      - run: corepack pnpm typecheck
+      - run: corepack pnpm lint
+      - run: corepack pnpm test --reporter=dot
+      - run: corepack pnpm build

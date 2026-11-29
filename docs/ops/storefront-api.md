@@ -1,5 +1,7 @@
 # Storefront API v1
 
+For one-time invitations, seller approval and reconnection, see [Storefront pairing](storefront-pairing.md).
+
 The existing Hub and worker remain bound to loopback. The API uses api.khidi.app;
 the private Hub uses app.khidi.app. Keep gateway policy on the admin host. The API
 is server-to-server with its own bearer keys; browser Origin requests are refused

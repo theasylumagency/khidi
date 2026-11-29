@@ -118,6 +118,23 @@ export const storefrontApiKeys = pgTable("storefront_api_keys", {
   revokedAt: timestamp("revoked_at", { withTimezone: true })
 });
 
+export const storefrontPairings = pgTable("storefront_pairings", {
+  id: uuid("id").primaryKey(),
+  codeHash: text("code_hash").notNull().unique(),
+  invitedBy: uuid("invited_by").notNull().references(() => users.id),
+  targetStorefrontId: uuid("target_storefront_id").references(() => storefronts.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  state: text("state").notNull().default("INVITED"),
+  manifest: jsonb("manifest").$type<{
+    version: 1; name: string; domain: string; mediaBaseUrl: string; seller: { name: string; taxId: string };
+  }>(),
+  credentialHash: text("credential_hash").unique(),
+  credentialPrefix: text("credential_prefix"),
+  apiKeyId: uuid("api_key_id").unique().references(() => storefrontApiKeys.id),
+  decidedBy: uuid("decided_by").references(() => users.id)
+});
+
 export const storefrontApiRateWindows=pgTable("storefront_api_rate_windows",{
   apiKeyId:uuid("api_key_id").primaryKey().references(()=>storefrontApiKeys.id),
   windowStartedAt:timestamp("window_started_at",{withTimezone:true}).notNull(),requests:integer("requests").notNull()

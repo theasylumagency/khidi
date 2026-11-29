@@ -1,21 +1,22 @@
 import { TableScroll } from "../../components/table-scroll.tsx";
 import { t } from "@khidi/i18n";
 import { getDb } from "@khidi/db";
-import { listLegalEntities, listStorefronts } from "@khidi/entities";
-import { StorefrontCreateForm } from "../../components/storefront-create-form.tsx";
+import { listStorefronts } from "@khidi/entities";
+import { listPendingPairings } from "@khidi/auth";
+import { StorefrontPairing } from "../../components/storefront-pairing.tsx";
 import "../../components/pricing.css";
 import { requirePageAuth } from "../../lib/session.ts";
 
 export const dynamic = "force-dynamic";
 
 export default async function StorefrontsPage() {
-  await requirePageAuth({ allowedRoles: ["ADMIN"] });
+  const admin = await requirePageAuth({ allowedRoles: ["ADMIN"] });
   const db = getDb();
-  const [storefronts, sellers] = await Promise.all([listStorefronts(db), listLegalEntities(db)]);
+  const [storefronts, pending] = await Promise.all([listStorefronts(db), listPendingPairings(db, admin)]);
 
   return (
     <div className="hub-stack">
-      <StorefrontCreateForm sellers={sellers.filter((row) => row.active).map((row) => ({ id: row.id, name: row.legalName }))} />
+      <StorefrontPairing stores={storefronts.filter(s => s.active).map(({ id, name, domain }) => ({ id, name, domain }))} pending={pending} />
       <section className="hub-panel">
         <h1>{t("ui.storefronts")}</h1>
         <p style={{ margin: "0 0 1.25rem 0", color: "#475569", fontSize: "0.9rem" }}>

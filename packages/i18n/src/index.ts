@@ -1,5 +1,6 @@
 import type { GranularPermission, SupportedLocale, UserRole } from "@khidi/shared";
 import { CATALOG_REVIEW_LABELS } from "./catalog-review.ts";
+import { PAIRING_LABELS } from "./storefront-pairing.ts";
 
 export interface NavItem {
   key: string;
@@ -1064,6 +1065,7 @@ const SETUP_LABELS = {
 
 export const DICTIONARY = {
   ka: {
+    ...PAIRING_LABELS,
     ...CATALOG_REVIEW_LABELS,
     ...USER_LABELS,
     ...SETUP_LABELS,
@@ -1163,6 +1165,7 @@ export const DICTIONARY = {
     "settings.operating_model_rule3": "გადაცემის შემდეგ დაბრუნებასა და თანხის დაბრუნებას სხვა სისტემა მართავს. ონლაინ ხელახალი გაყიდვისთვის მომხმარებელი ახალ ხელმისაწვდომობას ადასტურებს. შევსების მოთხოვნა რაოდენობას ავტომატურად არ ცვლის."
   },
   en: {
+    ...PAIRING_LABELS,
     ...CATALOG_REVIEW_LABELS,
     ...USER_LABELS,
     ...SETUP_LABELS,
