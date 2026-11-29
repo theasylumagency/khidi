@@ -587,5 +587,6 @@ export async function listUsersWithMemberships(
 }
 
 export * from "./storefront-service.ts";
+export * from "./storefront-pairing.ts";
 
 export * from "./user-management.ts";

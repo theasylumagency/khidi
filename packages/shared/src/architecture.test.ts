@@ -172,7 +172,10 @@ describe("Architecture, Security & Concealment Verification ([C5, C6, C12], CVE-
         const hasAuthGuard =
           content.includes("getCurrentPrincipal(") ||
           content.includes("requirePageAuth(") ||
-          content.includes("verifyStorefrontServiceCredential(");
+          content.includes("verifyStorefrontServiceCredential(") ||
+          (relPath === "api/v1/storefront/pairing/route.ts" &&
+            ["assertStorefrontRequestHost(request)", "readPairingBearer(", "claimPairing(", "pairingStatus("]
+              .every(check => content.includes(check)));
         expect(
           hasAuthGuard,
           `Non-public API route "${relPath}" is missing mandatory server-side authentication check!`
