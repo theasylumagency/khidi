@@ -1,0 +1,91 @@
+import { expect, it } from "vitest";
+import { sql } from "drizzle-orm";
+import { connectMigratorDatabase } from "@khidi/db";
+import { createUuidV7 } from "@khidi/shared";
+import { reservationFixture } from "../../reservations/src/reservation.test-fixture.ts";
+import { storefrontCatalogV1 } from "./catalog-v1.ts";
+
+it("exports a stable catalog v1 with only published own-store fields and prices", async () => {
+  const f = await reservationFixture(),
+    connection = connectMigratorDatabase(),
+    rollback = new Error("rollback catalog API fixture");
+  try {
+    await expect(
+      connection.db.transaction(async (tx) => {
+        const batch = createUuidV7(),
+          src = createUuidV7(),
+          wp = 12345;
+        await tx.execute(sql`INSERT INTO catalog_review_batches(id,source_sha256,sources) VALUES
+      (${batch},${batch.replaceAll("-", "").repeat(2)},'{}')`);
+        const metadata = {
+          schema_version: "1.0.0",
+          categories: [
+            { id: "AGRI_MACHINERY", name: "ტექნიკა", position: 1, product_types: ["MOTOBLOCK"] }
+          ],
+          product_types: [
+            {
+              id: "MOTOBLOCK",
+              name: "მოტობლოკი",
+              name_plural: "მოტობლოკები",
+              category: "AGRI_MACHINERY",
+              facets: []
+            }
+          ],
+          brands: [],
+          attribute_vocabulary: {},
+          spec_vocabulary: [],
+          quality_issue_labels: {}
+        };
+        await tx.execute(sql`INSERT INTO catalog_v1_source(id,digest,batch_id,metadata) VALUES
+      (${src},${"b".repeat(64)},${batch},${JSON.stringify(metadata)}::jsonb)`);
+        const baseline = {
+          id: "at-" + wp,
+          name: "private baseline",
+          description: "private baseline",
+          price: { base: 4000 },
+          media: [{ source_url: "https://legacy.example/private.jpg" }],
+          codes: { supplier: "private" },
+          data_quality: { score: 80, issues: [] }
+        };
+        await tx.execute(
+          sql`INSERT INTO catalog_v1_items VALUES (${baseline.id},${wp},${f.sku.id},${src},${JSON.stringify(baseline)}::jsonb)`
+        );
+        await tx.execute(sql`UPDATE skus SET product_type_id=(SELECT id FROM product_types WHERE key='MOTOBLOCK'),
+      category_id=(SELECT id FROM categories WHERE key='AGRI_MACHINERY') WHERE id=${f.sku.id}`);
+        await tx.execute(sql`INSERT INTO image_publications(id,image_id,sku_id,master_version,object_key,width,format,sha256,status)
+          SELECT gen_random_uuid(),im.id,s.id,1,s.canonical_slug||'-1-'||w||'.webp',w,'webp',repeat('a',64),'PUBLISHED'
+          FROM skus s JOIN product_images im ON im.sku_id=s.id CROSS JOIN unnest(ARRAY[400,800,1600]) w
+          WHERE s.id=${f.sku.id} AND im.role='MAIN'`);
+        await tx.execute(sql`SET LOCAL ROLE hub_app`);
+        const catalog = await storefrontCatalogV1(tx, f.store.id);
+        expect(catalog).toMatchObject({
+          ...metadata,
+          source: { kind: "khidi_api" },
+          products: [
+            {
+              id: baseline.id,
+              name: "ნივთი",
+              price: { currency: "GEL", base: 100, promo: null },
+              availability: { status: "in_stock" },
+              media: [
+                {
+                  width: 800,
+                  role: "main",
+                  file: expect.stringMatching(/^originals\/.+-1-800\.webp$/),
+                  source_url: expect.stringMatching(/^https:\/\/media\.example\.test\//)
+                }
+              ],
+              codes: {}
+            }
+          ]
+        });
+        expect(JSON.stringify(catalog)).not.toMatch(/private|legacy\.example|KH-\d/i);
+        expect(await storefrontCatalogV1(tx, f.store.id)).toEqual(catalog);
+        expect((await storefrontCatalogV1(tx, f.stores[1]!.id)).products).toEqual([]);
+        throw rollback;
+      })
+    ).rejects.toBe(rollback);
+  } finally {
+    await connection.close();
+  }
+});

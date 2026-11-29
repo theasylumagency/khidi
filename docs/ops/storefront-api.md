@@ -67,6 +67,8 @@ Unpublished deltas are tombstones; GET of a non-public or foreign product is 404
 Public prices and stock come only from the storefront's own projection. No Hub,
 accounting, evidence, component or supplier details are included.
 
+The [full catalog v1 endpoint](../catalog/catalog-v1-reconciliation.md#full-storefront-catalog) supplies the mapped Georgian assortment through the same service credential.
+
 ## Signed webhooks
 
 An ADMIN configures each storefront's HTTPS endpoint and receives a random secret once.

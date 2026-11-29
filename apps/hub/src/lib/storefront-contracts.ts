@@ -1,3 +1,4 @@
+import catalogSchema from "../../../../docs/catalog/store-catalog-v1.schema.json";
 import { z } from "zod";
 import { zodJsonSchema } from "@khidi/shared/openapi";
 import { commitSchema, confirmationSchema, extendSchema, releaseSchema, reserveSchema } from "@khidi/reservations";
@@ -19,6 +20,11 @@ export function storefrontOpenApi() {
     if(!suffix.includes("{")) parameters.push(...Object.entries(collectionQuerySchema.shape).map(([name,schema])=>({name,in:"query",required:false,schema:zodJsonSchema(schema)})));
     paths[base+suffix]={get:{security:[{serviceKey:[]}],parameters,responses:{200:{description:"Own-store public projection; unpublished deltas are tombstones.",...(suffix.startsWith("/fulfillment") ? {content:{"application/json":{schema:zodJsonSchema(fulfillmentResult)}}} : {})},401:{description:"Invalid key"},403:{description:"Wrong scope"},404:{description:"Not public or not owned"},429:{description:"Per-key rate limit; Retry-After header"}}}};
   }
+  paths[base+"/catalog"]={get:{description:"Full Georgian catalog v1 for the authenticated store.",
+    security:[{serviceKey:[]}],parameters:[parameter("store")],responses:{
+      200:{description:"Catalog v1",content:{"application/json":{schema:{...catalogSchema,$id:"urn:store-catalog:v1",title:"Store catalog v1"}}}},
+      401:{description:"Invalid key"},403:{description:"Wrong storefront"},409:{description:"Baseline not loaded"},
+      429:{description:"Per-key rate limit"}}}};
   const operations:[string,keyof typeof apiCommands,string][]=[
     ["/reservations","reserve","COD/PICKUP confirms here and requires confirmation. CARD/BANK must not include confirmation yet."],
     ["/reservations/{id}/commit","commit","CARD payment success / BANK approval and order acceptance. COD/PICKUP confirms at reserve."],
