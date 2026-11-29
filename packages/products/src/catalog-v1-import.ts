@@ -17,6 +17,16 @@ export function readCatalogV1(bytes: Buffer) {
   return JSON.parse(bytes.toString("utf8")) as CatalogMetadata & { products: LegacyCatalogProduct[] };
 }
 
+async function syncOutstandingSubmissions(tx: DbExecutor) {
+  const entries = await tx.execute<{ id: string }>(sql`
+    SELECT v.submission_id AS id FROM catalog_v1_editorial v JOIN skus s ON s.id=v.sku_id
+    WHERE s.lifecycle_state<>'ARCHIVED' AND (v.approved_fields ? 'name' OR v.approved_fields ? 'description')
+      AND NOT EXISTS (SELECT 1 FROM catalog_v1_text_transfers t WHERE t.entry_id=v.submission_id)
+    ORDER BY v.reviewed_at,v.submission_id`);
+  for (const entry of entries.rows) await syncCatalogSubmission(tx, entry.id);
+  return entries.rows.length;
+}
+
 type MatchDecision = Record<string, string>;
 const normalize = (s: string) => s.normalize("NFKC").trim().toLowerCase();
 export async function reconcileCatalogV1(
@@ -141,7 +151,7 @@ export async function reconcileCatalogV1(
       excludedSubmittedIds: excluded.filter((r) => r.submitted).map((r) => r.wordpress_id),
       linkedSubmissions: legacy.filter((r) => r.submitted && externalIds.has("at-" + r.wordpress_id)).length
     };
-    if (!options.adminEmail || existing) return report;
+    if (!options.adminEmail) return report;
     if (conflicts.length) throw new Error("Unresolved SKU matches: " + JSON.stringify(conflicts));
     const admin = (
       await tx.execute<{ id: string }>(
@@ -149,6 +159,9 @@ export async function reconcileCatalogV1(
       )
     ).rows[0];
     if (!admin) throw new Error("Active administrator required for attribution.");
+    // A submission can predate deployment of the sync hook. A replay repairs
+    // its missing transfer without reinstalling a single baseline or SKU.
+    if (existing) return { ...report, textTransfers: await syncOutstandingSubmissions(tx) };
     return withDomainTransaction(tx, { userId: admin.id }, async (ctx) => {
       const sourceId = createUuidV7();
       await ctx.tx.execute(sql`INSERT INTO catalog_v1_source (id,digest,batch_id,metadata)
@@ -178,10 +191,7 @@ export async function reconcileCatalogV1(
           .execute(sql`INSERT INTO catalog_v1_items (source_id,external_id,wordpress_id,sku_id,baseline)
           VALUES (${sourceId},${product.id},${product.legacy_wp_id},${skuId},${JSON.stringify(product)}::jsonb)`);
       }
-      const submissions = await ctx.tx.execute<{ id: string }>(
-        sql`SELECT submission_id AS id FROM catalog_v1_editorial WHERE submission_id IS NOT NULL ORDER BY reviewed_at,submission_id`
-      );
-      for (const entry of submissions.rows) await syncCatalogSubmission(ctx.tx, entry.id);
+      const textTransfers = await syncOutstandingSubmissions(ctx.tx);
       await ctx.recordAudit({
         action: "CATALOG_V1_IMPORTED",
         entityType: "catalog_v1_source",
@@ -195,7 +205,7 @@ export async function reconcileCatalogV1(
         payload: { digest: catalogV1Digest, products: products.length },
         consumers: []
       });
-      return report;
+      return { ...report, textTransfers };
     });
   });
 }

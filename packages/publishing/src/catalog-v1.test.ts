@@ -52,6 +52,10 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         );
         await tx.execute(sql`UPDATE skus SET product_type_id=(SELECT id FROM product_types WHERE key='MOTOBLOCK'),
       category_id=(SELECT id FROM categories WHERE key='AGRI_MACHINERY') WHERE id=${f.sku.id}`);
+        await tx.execute(sql`INSERT INTO image_master_versions
+          (id,image_id,version,storage_key,sha256,bytes,width,height,derivatives_json)
+          SELECT gen_random_uuid(),id,1,'master/'||id||'/v1/main.jpg',master_sha256,100,800,800,'{}'::jsonb
+          FROM product_images WHERE sku_id=${f.sku.id} AND role='MAIN'`);
         await tx.execute(sql`INSERT INTO image_publications(id,image_id,sku_id,master_version,object_key,width,format,sha256,status)
           SELECT gen_random_uuid(),im.id,s.id,1,s.canonical_slug||'-1-'||w||'.webp',w,'webp',repeat('a',64),'PUBLISHED'
           FROM skus s JOIN product_images im ON im.sku_id=s.id CROSS JOIN unnest(ARRAY[400,800,1600]) w
