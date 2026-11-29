@@ -5,6 +5,7 @@ import { catalogFeedbackEntries as entries, catalogLegacyProducts as products, c
   catalogReviewPhotos as photos, catalogFeedbackCards as cards, users, type AppDatabase, type DbExecutor } from "@khidi/db";
 import { executeIdempotent, withDomainTransaction } from "@khidi/domain";
 import { AppError, createUuidV7 } from "@khidi/shared";
+import { syncCatalogSubmission } from "@khidi/products/catalog-v1-sync";
 import { assigned, lockPilotPhotoWork, pilotBatch, reviewerAssignment } from "./access.ts";
 import { visibleGalleryPhoto } from "./photo-visibility.ts";
 import { assessments, assortmentStatuses, fieldKeys, fieldProblem, mainPhotoNote, mainPhotoProblem, originals, photoKind, relationKinds, storeLayout,
@@ -93,6 +94,7 @@ export async function savePilot(db: AppDatabase, principal: AuthenticatedPrincip
       const id=createUuidV7(), revision=input.revision+1;
       await ctx.tx.insert(entries).values({ id,revision,productId:row.id,actorId:principal.userId,
         submitted:input.submit,response:input.response,card:{...row.card,original:row.original,...(row.legacy?{previousFeedback:row.legacy}:{})} });
+      if (input.submit) await syncCatalogSubmission(ctx.tx,id);
       const event=input.submit ? "CATALOG_FEEDBACK_SUBMITTED" : "CATALOG_FEEDBACK_DRAFTED";
       const payload={productId:row.id,round:row.round,revision};
       await ctx.recordAudit({action:event,entityType:"catalog_feedback_entry",entityId:id,after:payload});

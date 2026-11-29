@@ -18,6 +18,7 @@
     "@khidi/db": "workspace:*",
     "@khidi/domain": "workspace:*",
     "@khidi/media": "workspace:*",
+    "@khidi/products": "workspace:*",
     "@khidi/shared": "workspace:*",
     "drizzle-orm": "0.45.4",
     "zod": "3.24.2"

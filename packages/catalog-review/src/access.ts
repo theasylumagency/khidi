@@ -4,7 +4,8 @@ import { catalogLegacyProducts as products, catalogReviewAssignments as assignme
   catalogFeedbackEntries as feedback,
   catalogReviewProposals as proposals, type DbExecutor } from "@khidi/db";
 import { AppError } from "@khidi/shared";
-export const pilotBaseline = "21d2a98e46685a297447ad31ed486de3971dcf4bb3337d96d8146e69c7d87c79";
+import { catalogPilotBaseline as pilotBaseline } from "@khidi/db";
+export { pilotBaseline };
 
 export const reviewRoles = ["ADMIN", "CATALOG_REVIEWER"] as const;
 

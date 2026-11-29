@@ -1,4 +1,13 @@
 export const CATALOG_REVIEW_LABELS = {
+  "catalogV1.title": "ძველი კატალოგი და რედაქტორის შეფასება",
+  "catalogV1.baseline": "იმპორტირებული ვერსია",
+  "catalogV1.open": "შეფასების ბარათის ნახვა",
+  "catalogV1.unmapped": "ამ ბარათის WordPress ID ახალ კატალოგში არ არის. თქვენი შეფასება ინახება. პროდუქტთან კავშირი ცალკე დასაზუსტებელია.",
+  "catalogV1.quality": "საწყისი მონაცემების ხარისხი",
+  "catalogV1.IMPORTED": "იმპორტირებულია",
+  "catalogV1.IN_REVIEW": "რედაქტორი ამოწმებს",
+  "catalogV1.VERIFIED": "რედაქტორის მიერ დადასტურებულია",
+  "catalogV1.NEEDS_UPDATE": "საჭიროა დაზუსტება",
   "fields.shortLine": "მოკლე ხაზი · ავტომატურად",
   "fields.cardRevision": "ბარათის ვერსია",
   "fields.order": "სექციების რიგი",
