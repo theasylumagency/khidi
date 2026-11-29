@@ -1,3 +1,5 @@
+import { readCatalogEditorial } from "@khidi/products/catalog-v1";
+import { CatalogV1Editorial } from "../../../components/catalog-v1-editorial.tsx";
 import { TableScroll } from "../../../components/table-scroll.tsx";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -87,6 +89,7 @@ export default async function SkuDetailPage({
   const approvedKa = contentReview?.approved.find((version) => version.locale === "ka");
   const canUseKaForReady = !!approvedKa && approvedKa.changedFields.length === 0 &&
     contentReview?.versions.find((version) => version.id === approvedKa.id)?.issues.length === 0;
+  const editorial=principal.role==="ADMIN" ? await readCatalogEditorial(db,skuId) : undefined;
   const correction=principal.role==="ADMIN"?await getSkuCorrectionContext(db,skuId):null;
   const priceImpact = correction ? await getCorrectionPriceImpact(db, { userId: principal.userId }, skuId,
     [...new Set([...mergeTargets.map((row) => row.id), ...correction.targets.map((row) => row.id)])]) : { sourcePrices: [], pricedStorefrontsBySku: {} };
@@ -253,6 +256,7 @@ export default async function SkuDetailPage({
           />
         </section>
       )}
+      {editorial && <CatalogV1Editorial item={editorial} />}
       {contentReview ? <CanonicalContentEditor skuId={skuId} review={contentReview} archived={sku.lifecycleState === "ARCHIVED"} /> : null}
       {principal.role === "ADMIN" ? <section className="hub-panel hub-stack">
         <h2>{t("publishing.title")}</h2>

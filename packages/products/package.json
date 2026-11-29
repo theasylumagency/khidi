@@ -6,6 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./identifiers": "./src/identifiers.ts",
+    "./catalog-v1-sync": "./src/catalog-v1-sync.ts",
+    "./catalog-v1": "./src/catalog-v1.ts",
     "./labels": "./src/labels.ts",
     "./corrections": "./src/corrections.ts"
   },

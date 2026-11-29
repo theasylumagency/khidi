@@ -23,6 +23,8 @@ it("isolates host and scope, ignores forwarded-host/IP spoofing and serves only 
   expect((await f.call("products",undefined,{authorization:"Bearer bad"})).status).toBe(401);
   expect((await f.call("products",undefined,{store:f.stores[1]!.key})).status).toBe(403);
   expect((await f.call("products",undefined,{headers:{origin:"https://evil.example"}})).status).toBe(403);
+  expect((await f.call("catalog",undefined,{store:f.stores[1]!.key})).status).toBe(403);
+  expect((await f.call("catalog")).status).toBe(409);
   const response=await f.call("products"),body=await response.json();expect(response.status).toBe(200);
   expect(body.items).toContainEqual(expect.objectContaining({skuId:f.sku.id,available_to_sell:60}));
   expect(JSON.stringify(body)).not.toMatch(/KH-\d|accounting|supplier|app\.khidi|raw\/|master\//i);

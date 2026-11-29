@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { catalogBaselineForReview } from "@khidi/products/catalog-v1";
 import { getDb } from "@khidi/db";
 import { getReviewProduct, listPilot, listReviewCheckpoints, listReviewProducts, reviewId, reviewRoles } from "@khidi/catalog-review";
 import { PilotProduct } from "../../../components/catalog-feedback.tsx";
@@ -43,7 +44,18 @@ export default async function ReviewProductPage({ params, searchParams }: {
     listPilot(db, principal, productId)
   ]);
   const card = pilot.find(row => row.id === productId);
-  if (card) return <PilotProduct row={card} rows={pilot} result={result}/>;
+  if (card) {
+    const baseline = await catalogBaselineForReview(db, productId);
+    return <>
+      {baseline && (baseline.external_id ? <details className="hub-panel">
+        <summary>{t("catalogV1.baseline")} · {baseline.external_id}</summary>
+        <strong>{baseline.name}</strong><p>{baseline.description}</p>
+        <p>{t("catalogV1.quality")} · {baseline.score}/100</p>
+        <ul>{baseline.issues.map(issue=><li key={issue}>{issue}</li>)}</ul>
+      </details> : <p className="hub-panel">{t("catalogV1.unmapped")}</p>)}
+      <PilotProduct row={card} rows={pilot} result={result}/>
+    </>;
+  }
   const [queue, reports] = await Promise.all([listReviewProducts(db, principal), listReviewCheckpoints(db, principal)]);
   const { product, proposals, photos, history, photoWork } = result;
   const offer = reports.find((report) => report.batchId === product.batchId && !report.viewedAt);

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { type DbExecutor, getDb } from "@khidi/db";
 import { consumeStorefrontRateLimit, verifyStorefrontServiceCredential } from "@khidi/auth";
+import { storefrontCatalogV1 } from "@khidi/publishing/catalog-v1";
 import { storefrontProduct, storefrontProducts } from "@khidi/publishing/storefront-api";
 import { confirmOrder, releaseOrder, reserveOrder } from "@khidi/fulfillment";
 import { cancelStorefrontFulfillment, ensureStorefrontFulfillment, getStorefrontFulfillment } from "@khidi/fulfillment/storefront-api";
@@ -37,6 +38,10 @@ export async function handleStorefrontApi(request:Request,params:{store:string;r
     if(new Set(url.searchParams.keys()).size!==[...url.searchParams.keys()].length)throw new AppError("VALIDATION_ERROR","Repeated query key.");
     const query=parseInput(collectionQuerySchema,Object.fromEntries(url.searchParams));
     if(request.method==="GET") {
+      if (resource === "catalog" && path.length === 1) {
+        if (url.searchParams.size) throw new AppError("VALIDATION_ERROR","The full Georgian catalog accepts no query parameters.");
+        return apiJson(await storefrontCatalogV1(db,credential.storefrontId));
+      }
       if(resource==="openapi" && path.length===1)return apiJson(storefrontOpenApi());
       if(resource==="fulfillment-requests" && path.length===2)return apiJson(await getStorefrontFulfillment(db,principal,parseInput(z.string().max(36).uuid(),id)));
       if(["products","prices","stock"].includes(resource??"") && path.length<=2) {

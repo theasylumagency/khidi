@@ -1,5 +1,7 @@
 import { boolean, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
+export const catalogPilotBaseline = "21d2a98e46685a297447ad31ed486de3971dcf4bb3337d96d8146e69c7d87c79";
+
 export const catalogFeedbackCards = pgTable("catalog_feedback_round_cards", {
   round: integer("round_no").notNull(), position: integer("position").notNull(), wp: integer("wordpress_id").notNull(),
   definition: jsonb("definition").notNull(), schemaVersion: integer("schema_version").notNull().default(2)
