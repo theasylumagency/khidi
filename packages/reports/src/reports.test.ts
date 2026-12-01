@@ -98,7 +98,7 @@ it("limits reports.view to own memberships, never warehouse, and audits administ
  await expect(reportEntities(f.db,warehouse!.id)).rejects.toMatchObject({code:"FORBIDDEN"});
 });
 it("refuses mixed-owner bundle plans; defensive reporting excludes their header from owner money",()=>{
- const components=[{ownerMapping:{legalEntityId:"a"}},{ownerMapping:{legalEntityId:"b"}}];
+ const components=[{ownerEntityId:"a"},{ownerEntityId:"b"}];
  expect(()=>assertBundleSingleOwner(true,components)).toThrow(/one stock owner/);expect(()=>assertBundleSingleOwner(true,[components[0]!,components[0]!])).not.toThrow();
  const base={id:"a",kind:"HANDOVER_OUT",date:today(),quantity:2,itemQuantity:2,lineQuantity:2,itemId:"i",itemSku:"bundle",bundle:true,unitPrice:"100",currency:"GEL",correlation:"c"} as MovementRow;
  expect(reportLines([{...base,ownerId:"a"},{...base,id:"b",ownerId:"b"}],true)[0]).toMatchObject({allocationUndetermined:true,unitPrice:"100",totalMinor:null});

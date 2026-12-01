@@ -1,5 +1,7 @@
-import { expect, it } from "vitest";
-import { and, eq } from "drizzle-orm";
+import { dispatchAccountingDeliveries, pendingAccountingMappings } from "@khidi/inventory/accounting";
+import { accountingConnections } from "@khidi/inventory/accounting-connections";
+import { expect, it, vi } from "vitest";
+import { and, eq, sql } from "drizzle-orm";
 import { accountingMappings, allocationBalances, auditLogs, bundleComponents, fulfillmentHistory, fulfillmentLines, fulfillmentRequests, outboxEvents, poolSkuBalances, reservationLines, reservations, scanTasks, stockLedger, storefrontApiKeys, storefrontListings, unitConfirmations, users } from "@khidi/db";
 import { getFulfillmentMode, setFulfillmentMode, type FulfillmentMode } from "@khidi/reservations";
 import { createUuidV7 } from "@khidi/shared";
@@ -211,4 +213,55 @@ it("fulfills overlapping bundle and ordinary lines without mixing their proofs o
   expect(physical.filter((l)=>l.skuId===f.sku.id).map((l)=>l.handedOverQuantity).sort()).toEqual([3,4]);
   expect((await f.db.select().from(allocationBalances).where(eq(allocationBalances.allocationId,f.as[0]!.id)))[0]).toMatchObject({allocated:53,reserved:0,committed:0});
   expect((await f.db.select().from(allocationBalances).where(eq(allocationBalances.allocationId,f.as[1]!.id)))[0]).toEqual(other);
+});
+
+it("completes staff handover without a code and only exports movements for configured entities", async () => {
+  const f = await reservationFixture();
+  await f.db.update(accountingMappings).set({active: false}).where(eq(accountingMappings.skuId, f.sku.id));
+  const config = (entityId: string) => JSON.stringify({ [entityId]: { endpoint: "https://adapter.invalid/events", token: "fixture" } });
+  const due = () => f.db.execute(sql`SELECT id,delivered_at,body,last_error FROM accounting_deliveries WHERE entity_id=${f.store.sellerEntityId} ORDER BY position`);
+  const wake = () => f.db.execute(sql`UPDATE accounting_deliveries SET next_attempt_at=now() WHERE entity_id=${f.store.sellerEntityId} AND delivered_at IS NULL`);
+  const sell = async () => {
+    const opened = await open(f, "PAY_ON_PICKUP", "CONTROLLED_FULFILLMENT", 1);
+    const id = opened.body.fulfillmentRequestId!, [line] = await lines(f, id);
+    await unit(f, id, line!.id);
+    const key = createUuidV7();
+    const first = await handoverOrder(f.db, staff(f), key, {fulfillmentRequestId: id});
+    expect(first.body.status).toBe("HANDED_OVER");
+    expect((await handoverOrder(f.db, staff(f), key, {fulfillmentRequestId: id})).body).toEqual(first.body);
+  };
+  try {
+    expect(() => accountingConnections('{"broken":{}}')).toThrow(/Invalid/);
+    vi.stubEnv("KHIDI_ACCOUNTING_CONNECTIONS", config(f.entities[1]!.id));
+    await sell();
+    expect((await due()).rows).toHaveLength(0);
+    vi.stubEnv("KHIDI_ACCOUNTING_CONNECTIONS", config(f.store.sellerEntityId));
+    await sell();
+    expect((await due()).rows).toHaveLength(2);
+    const requests: { key: string; body: string }[] = [];
+    const applied = new Set<string>();
+    const adapter: typeof fetch = async (_url, init) => {
+      const key = new Headers(init?.headers).get("Idempotency-Key")!;
+      requests.push({ key, body: String(init?.body) });
+      applied.add(key); // Simulate a response lost after the adapter has already posted.
+      if (requests.length === 1) throw new Error("Connection lost");
+      return new Response(null, {status: 204, headers: { "Idempotency-Key": key }});
+    };
+    await dispatchAccountingDeliveries(f.db, adapter);
+    expect(requests).toHaveLength(0);
+    expect(await pendingAccountingMappings(f.db, f.sku.id)).toContain(f.store.sellerEntityId);
+    await f.db.update(accountingMappings).set({active:true}).where(eq(accountingMappings.skuId, f.sku.id));
+    await wake();
+    await dispatchAccountingDeliveries(f.db, adapter);
+    expect((await due()).rows[0]?.last_error).toBe("AWAITING_ACK");
+    await f.db.update(accountingMappings).set({active:false,accountingName:"Later edit"}).where(eq(accountingMappings.skuId,f.sku.id));
+    await wake();
+    await Promise.all([dispatchAccountingDeliveries(f.db, adapter), dispatchAccountingDeliveries(f.db, adapter)]);
+    await dispatchAccountingDeliveries(f.db, adapter);
+    expect(requests[1]).toEqual(requests[0]);
+    expect(requests.map(r => JSON.parse(r.body).movement)).toEqual(["COMMIT","COMMIT","HANDOVER_OUT"]);
+    expect(JSON.parse(requests[2]!.body).accountingName).toBe("M9 fixture");
+    expect(applied.size).toBe(2);
+    expect((await due()).rows.every(row => row.delivered_at !== null)).toBe(true);
+  } finally { vi.unstubAllEnvs(); }
 });

@@ -1,3 +1,4 @@
+import { accountingConnections } from "@khidi/inventory/accounting-connections";
 import { TableScroll } from "../../components/table-scroll.tsx";
 import Link from "next/link";
 import { getDb } from "@khidi/db";
@@ -17,6 +18,7 @@ export default async function EntitiesPage() {
     listEntityRelationships(db),
     isSharedWarehouseBrowser()
   ]);
+  const connections = accountingConnections();
   const names = new Map(entities.map((entity) => [entity.id, entity.legalName]));
 
   return (
@@ -41,6 +43,7 @@ export default async function EntitiesPage() {
               <th>{t("setup.legal_name")}</th>
               <th>{t("setup.tax_id")}</th>
               <th>{t("setup.vat")}</th>
+              <th>{t("accounting.program")}</th>
               <th>{t("users.status")}</th>
             </tr>
           </thead>
@@ -51,6 +54,7 @@ export default async function EntitiesPage() {
                 <td>{entity.legalName}</td>
                 <td>{entity.taxId}</td>
                 <td>{t(entity.pricesIncludeVat ? "setup.yes" : "setup.no")}</td>
+                <td>{t(connections.has(entity.id) ? "accounting.connected" : "accounting.standalone")}</td>
                 <td>{t(entity.active ? "users.active" : "users.inactive")}</td>
               </tr>
             ))}

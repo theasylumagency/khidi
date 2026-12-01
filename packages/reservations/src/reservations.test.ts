@@ -56,19 +56,20 @@ it("expands only composed bundles, needs no component listing or price, and comm
   });
   expect((await f.db.select().from(stockLedger).where(and(eq(stockLedger.reservationId,result.body.reservationId),eq(stockLedger.movementType,"COMMIT")))).map((l)=>l.quantity).sort()).toEqual([4,6]);
   await f.db.update(accountingMappings).set({active:false}).where(eq(accountingMappings.skuId,bundle.second.sku.id));
-  expect((await getSkuReserveEligibility(f.db,target)).sellable).toBe(false);
-  const before=await f.db.select().from(reservations);
-  await expect(reserve(f,[{skuId:bundle.sku.id,quantity:1}])).rejects.toThrow();
-  expect(await f.db.select().from(reservations)).toEqual(before);
+  expect((await getSkuReserveEligibility(f.db,target)).sellable).toBe(true);
+  const unmapped = await reserve(f,[{skuId:bundle.sku.id,quantity:1}]);
+  const snapshots = await f.db.select().from(reservationLines).where(eq(reservationLines.reservationId,unmapped.body.reservationId));
+  expect(snapshots.find(line => line.skuId === bundle.second.sku.id)?.ownerMappingId).toBeNull();
   const kit=await f.extraSku(true);
   await f.db.update(skus).set({isKit:true}).where(eq(skus.id,kit.sku.id));
   expect((await getReservationStockFacts(f.db,kit.sku.id,f.store.id)).components.map((c)=>c.skuId)).toEqual([kit.sku.id]);
 });
-it("blocks ambiguous mappings until a single active primary is selected and blocks missing bundle allocation",async()=>{
+it("leaves ambiguous codes empty until a primary is selected and blocks missing bundle allocation",async()=>{
   const f=await reservationFixture(),bundle=await f.bundle();
   const [mapping]=await f.db.insert(accountingMappings).values({id:createUuidV7(),skuId:f.sku.id,legalEntityId:f.store.sellerEntityId,accountingItemId:createUuidV7(),accountingName:"Second",active:true}).returning();
-  expect((await getSkuReserveEligibility(f.db,{skuId:f.sku.id,storefrontId:f.store.id,locale:"ka"})).sellable).toBe(false);
+  expect((await getReservationStockFacts(f.db,f.sku.id,f.store.id)).components[0]?.sellerMapping).toBeNull();
   await setPrimaryAccountingMapping(f.db,f.actor,createUuidV7(),{mappingId:mapping!.id});
+  expect((await getReservationStockFacts(f.db,f.sku.id,f.store.id)).components[0]?.sellerMapping?.id).toBe(mapping!.id);
   expect((await getSkuReserveEligibility(f.db,{skuId:f.sku.id,storefrontId:f.store.id,locale:"ka"})).sellable).toBe(true);
   await expect(f.db.update(accountingMappings).set({isPrimary:true}).where(and(eq(accountingMappings.skuId,f.sku.id),eq(accountingMappings.isPrimary,false)))).rejects.toThrow();
   const missing=await createSkuDraft(f.db,f.actor,{}); await f.ready(missing.id,false);

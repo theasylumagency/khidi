@@ -33,7 +33,7 @@ export function CatalogTable({ skus }: { skus: Awaited<ReturnType<typeof listSku
         {sku.weightKg ? <div>{t("ui.weight")}: <strong>{sku.weightKg} kg</strong></div> : null}
         {!sku.powerKw && !sku.workingWidthMm && !sku.weightKg ? "—" : null}
       </td>
-      <td>{sku.activeAccountingMappings.length ? sku.activeAccountingMappings.map(m => <div key={`${m.legalEntityId}-${m.accountingItemId}`}><strong>{m.legalEntityKey}:</strong> <code>{m.accountingItemId}</code></div>) : <span className="hub-catalog-warning">{t("ui.unmapped")}</span>}</td>
+      <td>{sku.activeAccountingMappings.length ? sku.activeAccountingMappings.map(m => <div key={`${m.legalEntityId}-${m.accountingItemId}`}><strong>{m.legalEntityKey}:</strong> <code>{m.accountingItemId}</code></div>) : <span>{t("ui.unmapped")}</span>}</td>
       <td>{sku.storefrontListings.length ? sku.storefrontListings.map(l => <div key={l.storefrontKey}>{l.storefrontKey}: <strong>{t(l.enabled ? "ui.listed" : "ui.unlisted")}</strong></div>) : <span>{t("ui.unlisted")}</span>}</td>
       <td><div className="hub-row-actions"><Link href={`/products/${sku.id}`}>{t("ui.open")}</Link><Link href={`/products/${sku.id}/label`}>{t("ui.print_label")}</Link></div></td>
     </tr>)}</tbody>

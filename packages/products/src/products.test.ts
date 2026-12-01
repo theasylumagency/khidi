@@ -285,7 +285,7 @@ describe("@khidi/products — Milestone 2: Product Master, Taxonomy, [C7, C8, C9
         .where(eq(skus.id, draft.id))
     ).rejects.toThrow();
 
-    // 4. Walk state machine to CONTENT_REVIEW while still LOW confidence -> READY must fail due to LOW confidence & missing accounting_mapping
+    // 4. Walk state machine to CONTENT_REVIEW while still LOW confidence -> READY must fail due to LOW confidence
     await transitionSkuLifecycle(db, { userId: adminUserId }, draft.id, "IDENTIFYING");
     await transitionSkuLifecycle(db, { userId: adminUserId }, draft.id, "IDENTIFIED");
     await transitionSkuLifecycle(
@@ -322,24 +322,7 @@ describe("@khidi/products — Milestone 2: Product Master, Taxonomy, [C7, C8, C9
       transitionSkuToReady(db, { userId: adminUserId }, draft.id)
     ).rejects.toThrow(/humanConfirmedMediumConfidence: true/);
 
-    await expect(
-      transitionSkuToReady(db, { userId: adminUserId }, draft.id, {
-        humanConfirmedMediumConfidence: true
-      })
-    ).rejects.toThrow(/requires at least one active accounting_mapping/);
-
-    // 6. Add active accounting mapping -> transition to READY succeeds ([C8, C9])
-    await upsertAccountingMapping(
-      db,
-      { userId: adminUserId },
-      {
-        skuId: draft.id,
-        legalEntityId: agroEntityId,
-        accountingItemId: `1610/${uniqueModel}`,
-        accountingName: `Internal accounting item ${uniqueModel}`
-      }
-    );
-
+    // Current approved content remains mandatory even without an accounting connection.
     await expect(transitionSkuToReady(db, actor, draft.id, { humanConfirmedMediumConfidence: true }))
       .rejects.toThrow(/Approved KA canonical content is required/);
     const { version } = await saveCanonicalVersion(db, actor, { skuId: draft.id, locale: "ka" });

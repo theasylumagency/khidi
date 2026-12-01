@@ -1,3 +1,4 @@
+import { pendingAccountingMappings } from "@khidi/inventory/accounting";
 import { readCatalogEditorial } from "@khidi/products/catalog-v1";
 import { CatalogV1Editorial } from "../../../components/catalog-v1-editorial.tsx";
 import { TableScroll } from "../../../components/table-scroll.tsx";
@@ -54,9 +55,10 @@ export default async function SkuDetailPage({
     throw err;
   }
 
-  const [entities, allStorefronts] = await Promise.all([
+  const [entities, allStorefronts, pendingMappings] = await Promise.all([
     listLegalEntities(db),
-    listStorefronts(db)
+    listStorefronts(db),
+    pendingAccountingMappings(db, skuId)
   ]);
 
   const {
@@ -249,7 +251,7 @@ export default async function SkuDetailPage({
             identityConfidence={sku.identityConfidence}
             identityKind={sku.identityKind}
             canUseKaForReady={canUseKaForReady}
-            nextStates={(ALLOWED_LIFECYCLE_TRANSITIONS[sku.lifecycleState as SkuLifecycleState] ?? []).filter((state) => state !== "READY")}
+            nextStates={(ALLOWED_LIFECYCLE_TRANSITIONS[sku.lifecycleState as SkuLifecycleState] ?? []).filter((state) => state !== "READY" && state !== "ACCOUNTING_MAPPING_REQUIRED")}
             canonicalSlug={sku.canonicalSlug}
             entities={entities}
             storefronts={storefrontOptions}
@@ -465,11 +467,13 @@ export default async function SkuDetailPage({
           }}
         >
           <h2 style={{ margin: "0 0 0.75rem 0", fontSize: "1.05rem" }}>
-            ბუღალტრული მეპინგი იურიდიული პირების მიხედვით ([C9], §5.5)
+            {t("accounting.title")}
           </h2>
+          {entities.filter(entity => pendingMappings.has(entity.id)).map(entity =>
+            <p key={entity.id}>{t("accounting.pending")} · {entity.legalName}</p>)}
           {accountingMappings.length === 0 ? (
             <div style={{ color: "#64748b", fontSize: "0.85rem" }}>
-              მეპინგი ჯერ არ არის დამატებული.
+              {t("accounting.help")}
             </div>
           ) : (
             <div style={{ display: "grid", gap: "0.5rem", fontSize: "0.84rem" }}>

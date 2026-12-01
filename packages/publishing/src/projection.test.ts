@@ -121,7 +121,7 @@ it("suspends only locales whose approved content cites a conflicting, changed or
     documentNumber: "PROJECTION-CONFIDENTIAL-FIXTURE", lineText: "Synthetic supplier reference" });
   expect(await project("ka")).toBeNull();
   expect(await project("en")).toMatchObject({ locale: "en", fullDescription: title });
-  // Real owner/mapping facts replace the former M8 placeholder; availability remains separate.
+  // The stock owner is still required. Its optional accounting code cannot hide stock.
   const [owner]=await db.insert(legalEntities).values({id:createUuidV7(),key:"OWNER_"+createUuidV7(),legalName:"Fixture owner "+createUuidV7(),taxId:createUuidV7(),pricesIncludeVat:false}).returning();
   const pool=await createStockPool(db,actor,{ownerEntityId:owner!.id,name:"Projection pool"});
   await setEntityRelationship(db,actor,{fromEntityId:owner!.id,toEntityId:storefront!.sellerEntityId,mode:"CONSIGNMENT"});
@@ -129,7 +129,7 @@ it("suspends only locales whose approved content cites a conflicting, changed or
   await applyAdvancedStockOperation(db,actor,{operation:"STOCK_IN",poolId:pool.id,skuId:sku.id,quantity:7,reason:"Projection stock"});
   await applyAdvancedStockOperation(db,actor,{operation:"ALLOCATE",poolId:pool.id,skuId:sku.id,storefrontId:storefront!.id,quantity:7,reason:"Projection allocation"});
   await setPrice(db,actor,{skuId:sku.id,storefrontId:storefront!.id,basePriceMinor:123450});
-  expect(await project("en")).toMatchObject({sellable:false,blockingReasons:["MISSING_OWNER_ACCOUNTING_MAPPING"],available_to_sell:7});
+  expect(await project("en")).toMatchObject({sellable:true,blockingReasons:[],available_to_sell:7});
   await upsertAccountingMapping(db,actor,{skuId:sku.id,legalEntityId:owner!.id,accountingItemId:createUuidV7(),accountingName:"Owner mapping"});
   expect(await project("en")).toMatchObject({sellable:true,blockingReasons:[],available_to_sell:7});
   await applyAdvancedStockOperation(db,actor,{operation:"DEALLOCATE",poolId:pool.id,skuId:sku.id,storefrontId:storefront!.id,quantity:7,reason:"Drain"});
@@ -137,6 +137,6 @@ it("suspends only locales whose approved content cites a conflicting, changed or
   expect(await project("en")).toMatchObject({sellable:true,available_to_sell:0});
   await getAppPool().query("UPDATE accounting_mappings SET active=false WHERE sku_id=$1 AND legal_entity_id=$2",[sku.id,owner!.id]);
   const forged={skuId:sku.id,storefrontId:storefront!.id,locale:"en",commerce:{allocatedOwnerEntityIds:[]}};
-  expect(await getStorefrontProductProjection(db,forged)).toMatchObject({sellable:false,blockingReasons:["MISSING_OWNER_ACCOUNTING_MAPPING"],available_to_sell:0});
-  expect(await reviewFixtureStorefront()).toContainEqual(expect.objectContaining({storefrontId:storefront!.id,locale:"en",sellable:false,availableToSell:0}));
+  expect(await getStorefrontProductProjection(db,forged)).toMatchObject({sellable:true,blockingReasons:[],available_to_sell:0});
+  expect(await reviewFixtureStorefront()).toContainEqual(expect.objectContaining({storefrontId:storefront!.id,locale:"en",sellable:true,availableToSell:0}));
 });

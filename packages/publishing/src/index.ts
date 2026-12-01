@@ -15,10 +15,7 @@ export { getReservationStockFacts, selectPrimaryMapping } from "./reservation-fa
 export interface SellabilityEvaluationInput {
   lifecycleState: SkuLifecycleState;
   canonicalSlug: string | null; // [C8] Must be non-null
-  hasActiveSellerAccountingMapping: boolean; // [C9]
   hasStorefrontAllocation: boolean;
-  requiresOwnerAccountingMapping: boolean;
-  hasActiveOwnerAccountingMapping: boolean; // [C9]
   hasCurrentBasePrice: boolean;
   hasVerifiedPublicMainImage: boolean;
   isStorefrontListingEnabled: boolean; // §4.5
@@ -53,13 +50,7 @@ export function evaluateStorefrontSellability(
   if (!input.canonicalSlug) {
     blockPublication("MISSING_CANONICAL_SLUG");
   }
-  if (!input.hasActiveSellerAccountingMapping) {
-    blockingReasons.push("MISSING_SELLER_ACCOUNTING_MAPPING");
-  }
   if (!input.hasStorefrontAllocation) blockingReasons.push("MISSING_STOREFRONT_ALLOCATION");
-  if (input.requiresOwnerAccountingMapping && !input.hasActiveOwnerAccountingMapping) {
-    blockingReasons.push("MISSING_OWNER_ACCOUNTING_MAPPING");
-  }
   if (!input.hasCurrentBasePrice) {
     blockingReasons.push("MISSING_STOREFRONT_BASE_PRICE");
   }
@@ -115,10 +106,7 @@ function evaluateLocale(input: Awaited<ReturnType<typeof loadPublicationInputs>>
     lifecycleState: details.sku.lifecycleState as SkuLifecycleState,
     identityConflict: details.sku.identityConfidence === "CONFLICT",
     canonicalSlug: slug && isPublicCanonicalText(slug) && !/khidi-(app|internal)/i.test(slug) ? slug : null,
-    hasActiveSellerAccountingMapping: !stock.blockingReasons.includes("MISSING_SELLER_ACCOUNTING_MAPPING"),
     hasStorefrontAllocation: !stock.blockingReasons.includes("MISSING_STOREFRONT_ALLOCATION"),
-    requiresOwnerAccountingMapping: true,
-    hasActiveOwnerAccountingMapping: !stock.blockingReasons.includes("MISSING_OWNER_ACCOUNTING_MAPPING"),
     hasCurrentBasePrice: input.prices.some((row) => row.storefrontId === store.id && row.kind === "SET"),
     hasVerifiedPublicMainImage: hasVerifiedPublicMainImageForSku,
     isStorefrontListingEnabled: store.active && details.storefrontListings.some((listing) => listing.storefrontId === store.id && listing.enabled),

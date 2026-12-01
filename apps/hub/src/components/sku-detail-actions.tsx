@@ -72,13 +72,13 @@ export function SkuDetailActions({
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setErrorMsg(data.error ?? "ბუღალტრული მეპინგის შენახვა ვერ მოხერხდა");
+        setErrorMsg(data.error ?? t("accounting.error"));
       } else {
         setAccountingItemId("");
         setAccountingName("");
         setLegacyCode("");
         setConfirmShared(false);
-        setStatusMsg("✓ ბუღალტრული მეპინგი შენახულია [C9]");
+        setStatusMsg(t("accounting.saved"));
         router.refresh();
       }
     } catch {
@@ -322,7 +322,8 @@ export function SkuDetailActions({
         <button disabled={loading}>{t("evidence.save")}</button>
       </form> : null}
 
-      {/* 2. Accounting Mapping Form [C9] */}
+      <details>
+        <summary>{t("accounting.add")}</summary>
       <form
         onSubmit={handleAddMapping}
         style={{
@@ -337,7 +338,7 @@ export function SkuDetailActions({
         }}
       >
         <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.8rem", fontWeight: 600 }}>
-          იურიდიული პირი (`legal_entity_id` [C9])
+          {t("accounting.company")}
           <select
             value={legalEntityId}
             onChange={(e) => setLegalEntityId(e.target.value)}
@@ -357,7 +358,7 @@ export function SkuDetailActions({
         </label>
 
         <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.8rem", fontWeight: 600 }}>
-          ბუღალტრული კოდი (`accounting_item_id`, §5.5)
+          {t("accounting.item")}
           <input
             required
             value={accountingItemId}
@@ -374,7 +375,7 @@ export function SkuDetailActions({
         </label>
 
         <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.8rem", fontWeight: 600 }}>
-          ბუღალტრული დასახელება (უცვლელად, §5.5)
+          {t("accounting.name")}
           <input
             required
             value={accountingName}
@@ -390,7 +391,7 @@ export function SkuDetailActions({
         </label>
 
         <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.8rem", fontWeight: 600 }}>
-          ძველი კოდი (`legacy_code`, არასავალდებულო)
+          {t("accounting.legacy")}
           <input
             value={legacyCode}
             onChange={(e) => setLegacyCode(e.target.value)}
@@ -420,9 +421,11 @@ export function SkuDetailActions({
             fontSize: "0.85rem"
           }}
         >
-          + მეპინგის შენახვა [C9]
+          {t("accounting.save")}
         </button>
       </form>
+
+      </details>
 
       {/* 3. Storefront Listings (§4.5) */}
       <div

@@ -124,10 +124,9 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         const staff = { type: "USER" as const, userId: f.actor.userId! };
         const requestId = single.body.fulfillmentRequestId!;
         const line = await tx.execute<{id: string}>(sql`SELECT id FROM fulfillment_request_lines WHERE fulfillment_request_id=${requestId}`);
+        await expect(handoverOrder(tx, staff, createUuidV7(), { fulfillmentRequestId: requestId })).rejects.toThrow();
         await confirmFulfillmentUnit(tx, staff, createUuidV7(), { fulfillmentRequestId: requestId,
           lineId: line.rows[0]!.id, action: "PICK", confirmation: { method: "MANUAL", reason: "Fixture inspection" } });
-        await expect(handoverOrder(tx, staff, createUuidV7(), { fulfillmentRequestId: requestId })).rejects.toThrow();
-        await tx.execute(sql`UPDATE accounting_mappings SET active=true WHERE sku_id=${f.sku.id}`);
         const handover = await handoverOrder(tx, staff, createUuidV7(), { fulfillmentRequestId: requestId });
         expect(handover.body).toMatchObject({ status: "HANDED_OVER", confirmation: "MANUAL" });
         const timed = await reserveShowcaseOrder(tx, f.principal, createUuidV7(), { ...input,

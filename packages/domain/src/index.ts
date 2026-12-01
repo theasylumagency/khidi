@@ -24,6 +24,7 @@ export const DOMAIN_EVENT_TYPES = [
   "STOREFRONT_CREATED",
   "STOREFRONT_PAIRING_CHANGED",
   "STOCK_CHANGED",
+  "ACCOUNTING_DELIVERY_UPDATED",
   "STOCK_REVIEW_REQUIRED",
   "ONLINE_AVAILABILITY_SET",
   "INVENTORY_CONFIGURED",
@@ -367,4 +368,9 @@ export async function listRecentAuditLogs(db: AppDatabase | DbExecutor, limit: n
     .from(auditLogs)
     .orderBy(desc(auditLogs.createdAt))
     .limit(limit);
+}
+
+export function selectPrimaryMapping<T extends { active: boolean; isPrimary: boolean }>(rows: T[]): T | null {
+  const active=rows.filter((r)=>r.active);
+  return active.length === 1 ? active[0]! : active.find((r)=>r.isPrimary) ?? null;
 }
