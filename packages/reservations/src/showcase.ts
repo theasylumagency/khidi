@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { reservationItems, reservationLines, reservations, storefronts } from "@khidi/db";
 import type { DomainTransactionContext } from "@khidi/domain";
-import { acquireDomainLocks, IDENTITY_CATALOG_LOCK, INVENTORY_CONFIGURATION_LOCK } from "@khidi/domain/locking";
+import { acquireDomainLocks, IDENTITY_CATALOG_LOCK, INVENTORY_CONFIGURATION_LOCK, priceLockKey } from "@khidi/domain/locking";
 import { applyWorkflowStockMovements } from "@khidi/inventory/workflow";
 import { readShowcaseRows } from "@khidi/publishing/showcase";
 import { createUuidV7 } from "@khidi/shared";
@@ -21,7 +21,8 @@ export async function reserveShowcaseItems(ctx: DomainTransactionContext, p: Sto
   demand(store?.active && store.availabilityPoolId, "Missing availability pool.");
   const ids = input.items.map(item => item.productId);
   const initial = await readShowcaseRows(ctx.tx, store.key, ids);
-  await acquireDomainLocks(ctx.tx, { skuIds: initial.map(row => row.sku_id),
+  await acquireDomainLocks(ctx.tx, { advisoryKeys: initial.map(row => priceLockKey(row.sku_id)),
+    skuIds: initial.map(row => row.sku_id),
     allocationIds: initial.flatMap(row => row.allocation_id ? [row.allocation_id] : []) });
   const rows = await readShowcaseRows(ctx.tx, store.key, ids);
   const paymentMethod = input.delivery === "pickup" ? "PAY_ON_PICKUP" : "CASH_ON_DELIVERY";
@@ -42,7 +43,8 @@ export async function reserveShowcaseItems(ctx: DomainTransactionContext, p: Sto
     const basePriceMinor = Math.round((row.product.price.base ?? 0) * 100);
     demand(basePriceMinor > 0 && item.unitPrice >= basePriceMinor, "Price unavailable or below the source floor.");
     const [entry] = await ctx.tx.insert(reservationItems).values({ id: createUuidV7(), reservationId: header!.id,
-      skuId: row.sku_id, quantity: item.quantity, composedBundle: false, basePriceMinor, currency: "GEL" }).returning();
+      skuId: row.sku_id, quantity: item.quantity, composedBundle: false, basePriceMinor, currency: "GEL",
+      basePriceId: row.price_id, vatIncluded: row.price_vat }).returning();
     const [line] = await ctx.tx.insert(reservationLines).values({ id: createUuidV7(), reservationId: header!.id,
       itemId: entry!.id, skuId: row.sku_id, allocationId: row.allocation_id, quantity: item.quantity, showcaseHold: true }).returning();
     lines.push(line!);

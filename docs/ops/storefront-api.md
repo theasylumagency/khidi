@@ -118,6 +118,8 @@ checks cross-storefront denial, revoked keys, mandatory idempotency and HTTP 429
 
 GET the configured store’s `/showcase` path. With `source.orders=staff_reservation`, a product’s `availability.available_to_sell` is its remaining allocation after reservations and commitments. A null count is undeclared.
 
+The pilot uses the latest price record for the authenticated storefront when present. A withdrawal exports a null base price and prohibits new orders; only a SKU with no own-store price history falls back to its legacy base. New reservations check the same current floor under the price lock, not the store's possibly stale copy. A price increase may therefore reject a checkout during the periodic refresh interval. Existing reservations retain their original snapshot.
+
 POST JSON to that exact path with the same service credential and an opaque UUID in `Idempotency-Key`. To reserve send `action: reserve`, `delivery: pickup|delivery`, a UTC ISO `confirmBy` within 20 minutes, and a unique list of `items` containing external `productId`, positive `quantity` and final GEL `unitPrice` in tetri. Submit only after the shopper confirms. Reuse the same key and payload on transport failure. A 201 response includes the reservation ID, fulfillment request ID and expiry. POST `action: status|cancel` with `fulfillmentRequestId` for follow-up. Do not include customer or address data. Staff pick and hand over in the controlled workflow.
 
 The paired notifier sends `action: expire_due` once a minute. This runs the existing deadline jobs for that store only, up to 25 per request. Status reads also process an overdue job for the requested order. Unpicked units are released once. Staged units require staff action.

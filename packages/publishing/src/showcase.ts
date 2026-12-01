@@ -12,7 +12,8 @@ type Baseline = Omit<LegacyCatalogProduct, "media" | "specs"> & {
   media: { file: string; role: "main" | "gallery"; position: number }[];
 };
 
-export function projectShowcaseProduct(b: Baseline, reviewed: ReviewedFields, privateTerms: string[], available: number | null = null) {
+export function projectShowcaseProduct(b: Baseline, reviewed: ReviewedFields, privateTerms: string[], available: number | null = null,
+  basePrice: number | null = b.price.base) {
   const publicText = (value: string) => !/https?:\/\/|khidi:\/\/|agro[\s._-]*trade|აგრო[\s._-]*თრეიდ/iu.test(value)
     && !findConfidentialPhrase(value, privateTerms);
   const name = reviewed.name?.join(" ") || b.name;
@@ -24,7 +25,7 @@ export function projectShowcaseProduct(b: Baseline, reviewed: ReviewedFields, pr
     description: publicText(description) ? description : "",
     subtitle: b.subtitle && publicText(b.subtitle) ? b.subtitle : null, name_legacy: null,
     category: b.category, product_type: b.product_type, brand: b.brand, model: b.model, variant_group: null,
-    price: { currency: "GEL", base: b.price.base, promo: null },
+    price: { currency: "GEL", base: basePrice, promo: null },
     availability: { status: available === null ? "confirm_with_store" : available > 0 ? "in_stock" : "out_of_stock", available_to_sell: available },
     attributes: Object.fromEntries(Object.entries(b.attributes).filter(([key,v]) =>
       publicText(key) && (typeof v === "boolean" || publicText(v)))),
@@ -41,10 +42,14 @@ export function projectShowcaseProduct(b: Baseline, reviewed: ReviewedFields, pr
 export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externalIds?: string[]) {
   if (!storeKey || storeKey !== process.env.KHIDI_SHOWCASE_STOREFRONT_KEY) throw new AppError("NOT_FOUND", "Showcase unavailable.");
   const rows = await tx.execute<{ baseline: Baseline; approved_fields: ReviewedFields; eligible: boolean;
-    sku_id: string; allocation_id: string | null; pool_id: string | null; available: number | null; changed_at: string }>(sql`
+    sku_id: string; allocation_id: string | null; pool_id: string | null; available: number | null; changed_at: string;
+    price_id: string | null; price_kind: "SET" | "WITHDRAWN" | null; price_minor: number | null;
+    price_currency: string | null; price_vat: boolean | null }>(sql`
     SELECT v.baseline, v.approved_fields, v.sku_id, a.id AS allocation_id, pool.id AS pool_id,
       CASE WHEN NOT s.is_composed_bundle AND s.identity_confidence <> 'CONFLICT' THEN ab.available_to_sell END AS available,
-      GREATEST(s.updated_at, v.reviewed_at, ab.updated_at) AS changed_at,
+      GREATEST(s.updated_at, v.reviewed_at, ab.updated_at, price.set_at) AS changed_at,
+      price.id AS price_id, price.kind AS price_kind, price.base_price_minor AS price_minor,
+      price.currency AS price_currency, price.vat_included AS price_vat,
       s.lifecycle_state <> 'ARCHIVED' AND v.baseline->'visible' = 'true'::jsonb
       AND (f.response->>'assortment') IS DISTINCT FROM 'DISCONTINUED' AS eligible
     FROM catalog_v1_editorial v JOIN skus s ON s.id = v.sku_id
@@ -53,11 +58,23 @@ export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externa
     LEFT JOIN allocations a ON a.sku_id = s.id AND a.storefront_id = st.id AND a.pool_id = pool.id
     LEFT JOIN allocation_balances ab ON ab.allocation_id = a.id
     LEFT JOIN catalog_feedback_entries f ON f.id = v.submission_id
+    LEFT JOIN LATERAL (
+      SELECT id, kind, base_price_minor, currency, vat_included, set_at
+      FROM storefront_prices WHERE sku_id = s.id AND storefront_id = st.id
+      ORDER BY set_at DESC, id DESC LIMIT 1
+    ) price ON true
     ${externalIds ? sql`WHERE v.external_id IN (${sql.join(externalIds.map(id => sql`${id}`), sql`, `)})` : sql``}
     ORDER BY v.external_id`);
   const terms = await getCanonicalConfidentialTerms(tx);
-  return rows.rows.map(row => ({ ...row, product: row.eligible
-    ? projectShowcaseProduct(row.baseline, row.approved_fields, terms, row.available) : null }));
+  return rows.rows.map(row => {
+    // Only a never-priced pilot item may inherit the imported historical amount.
+    // A withdrawal is an explicit decision and must never revive that amount.
+    const basePrice = row.price_id === null ? row.baseline.price.base
+      : row.price_kind === "SET" && row.price_currency === "GEL" && (row.price_minor ?? 0) > 0
+        ? row.price_minor! / 100 : null;
+    return { ...row, product: row.eligible
+      ? projectShowcaseProduct(row.baseline, row.approved_fields, terms, row.available, basePrice) : null };
+  });
 }
 
 export async function storefrontShowcase(db: DbExecutor, authenticatedStoreKey: string) {
