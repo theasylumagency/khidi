@@ -3,7 +3,9 @@ import type { DbExecutor, MediaDerivative } from "@khidi/db";
 import { getMediaStorage } from "@khidi/media";
 import type { MediaStorage } from "@khidi/media/storage";
 import { AppError } from "@khidi/shared";
-import { storefrontProduct } from "./storefront-api.ts";
+import type { CatalogMetadata } from "@khidi/products/catalog-v1";
+import type { storefrontProduct } from "./storefront-api.ts";
+import { eligibleCanonicalProducts } from "./canonical-eligibility.ts";
 
 type PublicMedia = Awaited<ReturnType<typeof storefrontProduct>>["media"];
 type GalleryItem = { file: string; role: "main" | "gallery"; position: number; width: number };
@@ -49,18 +51,16 @@ export async function readCanonicalPhoto(db: DbExecutor, storeId: string, extern
   storage?: Pick<MediaStorage,"readPrivate">) {
   if (!/^(?:at-[1-9]\d{0,15}|p-[a-f0-9]{32})$/.test(externalId) || !sha.test(digest)) throw new AppError("NOT_FOUND","Photo unavailable.");
   const derivative = await db.transaction(async tx => {
-    const [row] = (await tx.execute<{sku_id:string}>(sql`SELECT s.id AS sku_id FROM skus s
-      LEFT JOIN catalog_v1_editorial v ON v.sku_id=s.id
-      LEFT JOIN catalog_feedback_entries f ON f.id=v.submission_id
-      JOIN storefront_listings l ON l.sku_id=s.id AND l.enabled AND l.storefront_id=${storeId}
-      WHERE COALESCE(v.external_id,'p-' || replace(s.id::text,'-',''))=${externalId} AND s.lifecycle_state='READY'
-        AND (f.response->>'assortment') IS DISTINCT FROM 'DISCONTINUED'`)).rows;
-    if (!row) throw new AppError("NOT_FOUND","Photo unavailable.");
-    const product = await storefrontProduct(tx,storeId,row.sku_id,"ka");
-    const plan = await selectedDerivatives(tx,row.sku_id,product.media);
-    const match = plan?.find(d=>d.sha256===digest);
-    if (!match) throw new AppError("NOT_FOUND","Photo unavailable.");
-    return match;
+    const [source] = (await tx.execute<{types: CatalogMetadata["product_types"]}>(sql`
+      SELECT metadata->'product_types' AS types FROM catalog_v1_source`)).rows;
+    if (source) {
+      for await (const { row, publicProduct } of eligibleCanonicalProducts(tx, storeId, source.types, externalId)) {
+        const plan = await selectedDerivatives(tx, row.sku_id, publicProduct.media);
+        const match = plan?.find(d => d.sha256 === digest);
+        if (match) return match;
+      }
+    }
+    throw new AppError("NOT_FOUND","Photo unavailable.");
   },{isolationLevel:"repeatable read",accessMode:"read only"});
   const bytes = await (storage ?? getMediaStorage()).readPrivate(derivative.key,digest,derivative.versionId);
   if (bytes.byteLength !== derivative.bytes || bytes.byteLength > maxBytes || bytes.byteLength < 12 ||
