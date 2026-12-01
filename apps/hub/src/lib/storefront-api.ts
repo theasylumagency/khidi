@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { type DbExecutor, getDb } from "@khidi/db";
 import { consumeStorefrontRateLimit, verifyStorefrontServiceCredential } from "@khidi/auth";
-import { readShowcasePhoto, storefrontShowcase } from "@khidi/publishing/showcase";
+import { activateCanonical, canonicalActivationSchema, readShowcasePhoto, storefrontShowcase, storefrontHybridShowcase } from "@khidi/publishing/showcase";
 import { readCanonicalPhoto, storefrontCatalogV1 } from "@khidi/publishing/catalog-v1";
 import { storefrontProduct, storefrontProducts } from "@khidi/publishing/storefront-api";
 import { confirmOrder, releaseOrder, reserveOrder, reserveShowcaseOrder } from "@khidi/fulfillment";
@@ -52,6 +52,10 @@ export async function handleStorefrontApi(request:Request,params:{store:string;r
         "Content-Type": "image/webp", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"
       } });
     }
+    if (request.method === "GET" && resource === "showcase" && path.length === 1 && url.searchParams.has("mode")) {
+      if (url.searchParams.size !== 1 || url.searchParams.get("mode") !== "hybrid") throw new AppError("VALIDATION_ERROR", "Unexpected query parameters.");
+      return apiJson(await storefrontHybridShowcase(db,credential.storefrontKey));
+    }
     const query=parseInput(collectionQuerySchema,Object.fromEntries(url.searchParams));
     if(request.method==="GET") {
       if (resource === "showcase" && path.length === 1) {
@@ -76,7 +80,11 @@ export async function handleStorefrontApi(request:Request,params:{store:string;r
       }
       const key=parseInput(z.string().max(36).uuid(),request.headers.get("idempotency-key")),raw=await readJson(request);
       if (resource === "showcase" && path.length === 1 && credential.storefrontKey === process.env.KHIDI_SHOWCASE_STOREFRONT_KEY) {
-        const command = parseInput(z.object({action: z.enum(["reserve", "status", "cancel", "expire_due"])}).passthrough(), raw);
+        const command = parseInput(z.object({action: z.enum(["reserve", "status", "cancel", "expire_due", "activate_canonical"])}).passthrough(), raw);
+        if (command.action === "activate_canonical") {
+          const result = await activateCanonical(db,principal,key,parseInput(canonicalActivationSchema,raw));
+          return apiJson(result.body,result.status);
+        }
         if (command.action === "reserve") {
           const receipt = await reserveShowcaseOrder(db, principal, key, raw);
           return apiJson(receipt.body, receipt.status);
