@@ -66,7 +66,7 @@ export async function storefrontCatalogV1(db: DbExecutor, storeId: string) {
       ), (SELECT max(e.created_at) FROM outbox_events e WHERE e.storefront_id=${storeId}
           AND e.event_type IN ('PRICE_CHANGED','STOCK_CHANGED','ONLINE_AVAILABILITY_SET','LISTING_CHANGED')),
       (SELECT max(p.published_at) FROM image_publications p JOIN storefront_listings l ON l.sku_id=p.sku_id
-         WHERE l.storefront_id=${storeId}))
+         WHERE l.storefront_id=${storeId})
       ) AS generated_at FROM catalog_v1_source src`)
       ).rows[0];
       if (!source) throw new AppError("PRECONDITION_FAILED", "Catalog source has not been imported.");
