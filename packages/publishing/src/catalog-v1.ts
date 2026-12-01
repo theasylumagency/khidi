@@ -132,6 +132,7 @@ export async function storefrontCatalogV1(db: DbExecutor, storeId: string) {
             promo: null
           },
           availability: {
+            available_to_sell: publicProduct.sellable ? publicProduct.available_to_sell : null,
             status: !publicProduct.sellable
               ? "confirm_with_store"
               : publicProduct.available_to_sell > 0
