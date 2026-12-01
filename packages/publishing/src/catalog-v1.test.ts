@@ -9,7 +9,7 @@ import { fanoutStorefrontEvents } from "./webhooks.ts";
 import { projectWebhook } from "./webhook-projection.ts";
 import { createUuidV7 } from "@khidi/shared";
 import { reservationFixture } from "../../reservations/src/reservation.test-fixture.ts";
-import { projectShowcaseProduct, storefrontShowcase } from "./showcase.ts";
+import { projectShowcaseProduct, readShowcasePhoto, storefrontShowcase } from "./showcase.ts";
 import { storefrontCatalogV1 } from "./catalog-v1.ts";
 import { setPrice, withdrawPrice } from "../../pricing/src/index.ts";
 
@@ -68,6 +68,8 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
           media: [baseline.media[0]!, { ...baseline.media[0]!, file: "originals/1111222233334444_second.jpg", role: "gallery" as const, position: 2 }] };
         await tx.execute(sql`INSERT INTO catalog_v1_items VALUES (${legacyBaseline.id},${wp + 1},${legacyOnly.sku.id},${src},${JSON.stringify(legacyBaseline)}::jsonb)`);
         const review = createUuidV7(), firstPhoto = createUuidV7(), secondPhoto = createUuidV7();
+        const editedPhoto = createUuidV7(), editedDigest = "c".repeat(64);
+        const previewKey = "master/" + editedPhoto + "/v1/legacy-review.webp";
         await tx.execute(sql`INSERT INTO catalog_legacy_products(id,batch_id,wordpress_id,source_status,baseline,review_source)
           VALUES (${review},${batch},${wp+1},'PUBLISHED','{}','{}')`);
         for (const [i,photoId,key] of [[1,firstPhoto,"abcdefabcdef1234"],[2,secondPhoto,"1111222233334444"]] as const) {
@@ -75,12 +77,16 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
             VALUES (${photoId},${batch},${key},'https://legacy.example/private.jpg','{}',${"raw/"+photoId},${"a".repeat(64)},${"preview/"+photoId},${"b".repeat(64)})`);
           await tx.execute(sql`INSERT INTO catalog_review_photo_links VALUES (${batch},${review},${photoId},${i})`);
         }
+        await tx.execute(sql`INSERT INTO catalog_review_photos(id,batch_id,asset_key,source_url,audit,raw_key,raw_sha256,preview_key,preview_sha256,preview_version)
+          VALUES (${editedPhoto},${batch},${"review-"+editedPhoto},${"review:"+editedPhoto},'{"origin":"COMPOSITION"}',
+            ${"raw/"+editedPhoto},${"a".repeat(64)},${previewKey},${editedDigest},'version-1')`);
+        await tx.execute(sql`INSERT INTO catalog_review_photo_links VALUES (${batch},${review},${editedPhoto},3)`);
         const accepted = (value: string[]) => ({ value, verdict: "EDIT", unknown: false, reason: "" });
         const response = { assortment: "ACTIVE", fields: {
           name: accepted(["Reviewed motor"]), description: accepted(["Reviewed description"]),
           facts: accepted(["სიმძლავრე: 8 ცხ.ძ.", "supplier: confidential"]),
           kit: accepted(["საბურავი"]), links: accepted(["compare:"+wp, "fits:9999999"]),
-          photos: accepted([secondPhoto,firstPhoto])
+          photos: accepted([editedPhoto,secondPhoto])
         }, answers: [] };
         await tx.execute(sql`INSERT INTO catalog_feedback_entries(id,product_id,actor_id,revision,submitted,response,card)
           VALUES (${createUuidV7()},${review},${f.actor.userId!},1,true,${JSON.stringify(response)}::jsonb,'{}')`);
@@ -156,10 +162,31 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
           specs: [{ key: "power_hp", label: "სიმძლავრე", value: "8 ცხ.ძ.", source: "editorial" }],
           attributes: {}, features: [], kit: ["საბურავი"],
           editorial_links: [{ kind: "compare", product_id: baseline.id }], relations: [], compatibility: null,
-          photo_selection_pending: false, media: [
-            { file: legacyBaseline.media[1]!.file, role: "main", position: 1 },
-            { file: legacyBaseline.media[0]!.file, role: "gallery", position: 2 }
+          photo_selection_pending: true, media: [
+            { file: legacyBaseline.media[0]!.file, role: "main", position: 1 },
+            { file: legacyBaseline.media[1]!.file, role: "gallery", position: 2 }
+          ], reviewed_gallery: [
+            { file: "reviewed/" + editedDigest + ".webp", role: "main", position: 1, status: "editorial_illustration" },
+            { file: "reviewed/" + "b".repeat(64) + ".webp", role: "gallery", position: 2 }
           ] });
+        expect(JSON.stringify(reviewed)).not.toContain(previewKey);
+        expect(JSON.stringify(reviewed)).not.toContain(editedPhoto);
+        // Inject the storage boundary to verify exact key, version and checksum arguments.
+        const bytes = Buffer.from("RIFF0000WEBP");
+        const readPrivate = vi.fn(async () => bytes);
+        const storage = { readPrivate };
+        expect(await readShowcasePhoto(tx, f.store.key, legacyBaseline.id, editedDigest, storage)).toEqual(bytes);
+        expect(readPrivate).toHaveBeenCalledWith(previewKey, editedDigest, "version-1");
+        await expect(readShowcasePhoto(tx, f.stores[1]!.key, legacyBaseline.id, editedDigest, storage)).rejects.toMatchObject({ code: "NOT_FOUND" });
+        await expect(readShowcasePhoto(tx, f.store.key, baseline.id, editedDigest, storage)).rejects.toMatchObject({ code: "NOT_FOUND" });
+        await expect(readShowcasePhoto(tx, f.store.key, legacyBaseline.id, "d".repeat(64), storage)).rejects.toMatchObject({ code: "NOT_FOUND" });
+        expect(readPrivate).toHaveBeenCalledTimes(1);
+        const existing = projectShowcaseProduct(legacyBaseline, { photos: [secondPhoto,firstPhoto] }, [], null, 4000,
+          { [firstPhoto]: "abcdefabcdef1234", [secondPhoto]: "1111222233334444" });
+        expect(existing).toMatchObject({ photo_selection_pending: false, media: [
+          { file: legacyBaseline.media[1]!.file, role: "main", position: 1 },
+          { file: legacyBaseline.media[0]!.file, role: "gallery", position: 2 }
+        ] });
         expect(JSON.stringify(reviewed)).not.toContain(firstPhoto);
         expect(JSON.stringify(reviewed)).not.toContain(secondPhoto);
         expect(JSON.stringify(reviewed.specs)).not.toContain('"num"');
