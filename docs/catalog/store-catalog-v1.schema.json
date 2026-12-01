@@ -28,7 +28,7 @@
       "required": ["id", "slug", "name", "product_type", "category", "price", "availability", "visible", "attributes",
                    "specs", "features", "description", "relations", "media", "codes", "data_quality"],
       "properties": {
-        "id": {"type": "string", "pattern": "^at-\\d+$", "description": "stable id; Khidi will keep a mapping"},
+        "id": {"type": "string", "pattern": "^(?:at-\\d+|p-[a-f0-9]{32})$", "description": "stable legacy or native catalog id"},
         "slug": {"type": "string", "pattern": "^[a-z0-9-]+$"},
         "legacy_wp_id": {"type": ["integer", "null"]},
         "name": {"type": "string", "minLength": 2},
@@ -57,6 +57,13 @@
           "properties": {"kind": {"enum": ["compare", "alternative", "attachment", "part", "kit", "supply", "fits"]},
                          "product_id": {"type": "string", "pattern": "^at-\\d+$"}}}},
         "photo_selection_pending": {"type": "boolean"},
+        "canonical_gallery": {"type": "array", "minItems": 1, "maxItems": 32,
+          "description": "Ordered delivery plan for currently published canonical derivatives",
+          "items": {"type": "object", "required": ["file", "role", "position", "width"], "properties": {
+            "file": {"type": "string", "pattern": "^canonical/[a-f0-9]{64}\\.webp$"},
+            "role": {"enum": ["main", "gallery"]}, "position": {"type": "integer", "minimum": 1},
+            "width": {"enum": [400, 800, 1600]}
+          }}},
         "reviewed_gallery": {"type": "array", "minItems": 1, "maxItems": 32,
           "description": "Authenticated delivery plan; not the currently published gallery",
           "items": {"type": "object", "required": ["file", "role", "position"], "properties": {

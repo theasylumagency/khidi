@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { type DbExecutor, getDb } from "@khidi/db";
 import { consumeStorefrontRateLimit, verifyStorefrontServiceCredential } from "@khidi/auth";
 import { readShowcasePhoto, storefrontShowcase } from "@khidi/publishing/showcase";
-import { storefrontCatalogV1 } from "@khidi/publishing/catalog-v1";
+import { readCanonicalPhoto, storefrontCatalogV1 } from "@khidi/publishing/catalog-v1";
 import { storefrontProduct, storefrontProducts } from "@khidi/publishing/storefront-api";
 import { confirmOrder, releaseOrder, reserveOrder, reserveShowcaseOrder } from "@khidi/fulfillment";
 import { expireDueShowcaseReservations, cancelStorefrontFulfillment, ensureStorefrontFulfillment, getStorefrontFulfillment } from "@khidi/fulfillment/storefront-api";
@@ -41,6 +41,13 @@ export async function handleStorefrontApi(request:Request,params:{store:string;r
     if (request.method === "GET" && resource === "showcase" && path.length === 1 && url.searchParams.has("photo")) {
       if (url.searchParams.size !== 2 || !url.searchParams.has("product")) throw new AppError("VALIDATION_ERROR", "Unexpected query parameters.");
       const bytes = await readShowcasePhoto(db, credential.storefrontKey, url.searchParams.get("product")!, url.searchParams.get("photo")!);
+      return new Response(new Uint8Array(bytes), { headers: {
+        "Content-Type": "image/webp", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"
+      } });
+    }
+    if (request.method === "GET" && resource === "catalog" && path.length === 1 && url.searchParams.has("photo")) {
+      if (url.searchParams.size !== 2 || !url.searchParams.has("product")) throw new AppError("VALIDATION_ERROR", "Unexpected query parameters.");
+      const bytes = await readCanonicalPhoto(db, credential.storefrontId, url.searchParams.get("product")!, url.searchParams.get("photo")!);
       return new Response(new Uint8Array(bytes), { headers: {
         "Content-Type": "image/webp", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"
       } });
