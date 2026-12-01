@@ -318,16 +318,14 @@ button:disabled { cursor: default; }
 .hub-content .warehouse-tasks li a > span:last-child { color: var(--hub-green); font-weight: 750; }
 .hub-content .warehouse-tasks ul:empty, .hub-content .scanning-actions:empty { display: none; }
 
+/* Shell position, sidebar sizing and touch heights at this breakpoint live in signature.css (one source). */
 @media (max-width: 62rem) {
-  .hub-shell { display: block; }
-  .hub-sidebar { position: static; height: auto; padding: .55rem var(--hub-space); }
-  .hub-sidebar-top { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: 0; }
+  .hub-sidebar-top { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
   .hub-menu-toggle { display: inline-flex; gap: .5rem; align-items: center; min-height: 44px; color: #f4f8ef; background: #204a3d; border: 1px solid #688d7a; border-radius: 8px; padding: .25rem .75rem; }
   .hub-menu-icon { width: .9rem; height: .7rem; border-block: 1.5px solid; background: linear-gradient(currentColor, currentColor) center / 100% 1.5px no-repeat; }
   .hub-sidebar[data-expanded="false"] .hub-menu { display: none; }
   .hub-nav { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr)); }
   .hub-nav-caption { grid-column: 1 / -1; margin-inline: .25rem; }
-  .hub-nav a, .hub-account a, .hub-account button { min-height: 44px; }
   .hub-account { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .8rem; padding: .5rem 0 0; }
   .hub-profile { margin: 0; border: 0; }
 }
