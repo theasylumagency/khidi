@@ -32,6 +32,7 @@ it("isolates host and scope, ignores forwarded-host/IP spoofing and serves only 
   vi.stubEnv("KHIDI_SHOWCASE_STOREFRONT_KEY",f.store.key);
   expect((await f.call("showcase")).status).toBe(409);
   expect((await f.call("reservations",{})).status).toBe(403);
+  expect((await f.call("showcase", { action: "reserve", email: "private@example.test" })).status).toBe(400);
   const response=await f.call("products"),body=await response.json();expect(response.status).toBe(200);
   expect(body.items).toContainEqual(expect.objectContaining({skuId:f.sku.id,available_to_sell:60}));
   expect(JSON.stringify(body)).not.toMatch(/KH-\d|accounting|supplier|app\.khidi|raw\/|master\//i);

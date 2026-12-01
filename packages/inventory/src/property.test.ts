@@ -160,6 +160,7 @@ it("matches an independent unit model for valid/invalid shared-pool batches and 
           before = after;
         }
         const a = program.firstStore, b = 1 - a;
+        await run([{ ...command("return", a, 0), malformed: true }]);
         // Randomized feature sweep ensures rare workflows are exercised even at the moderate default.
         await run([command("handover", a, 0), command("handover", a, 1),
           command("lostCommitted", a, 2), command("lostReserved", a, 3), command("return", b, 0),

@@ -8,6 +8,7 @@ import { closeRelease, commitInTransaction, databaseNow, demand, expireLocked, l
   workflowCommand, type LockedReservation } from "@khidi/reservations/internal";
 import { normalizeScan, resolveScanIdentity } from "@khidi/scanning";
 import { AppError, createUuidV7 } from "@khidi/shared";
+import { reserveShowcaseItems, showcaseOrderSchema } from "@khidi/reservations/showcase";
 import { z } from "zod";
 
 type Request=typeof fulfillmentRequests.$inferSelect;
@@ -68,6 +69,16 @@ async function autoComplete(ctx:DomainTransactionContext,trigger:StorefrontPrinc
     await system.tx.update(fulfillmentRequests).set({status:"HANDED_OVER",pickedAt:now,handedOverAt:now}).where(eq(fulfillmentRequests.id,request.id));
     await system.tx.update(reservations).set({status:"HANDED_OVER",committedAt:now,handedOverAt:now,updatedAt:now}).where(eq(reservations.id,state.header.id));
     return {reservationId:state.header.id,fulfillmentRequestId:request.id,status:"HANDED_OVER",confirmation:"AUTO_ASSUMED"} satisfies OrderResponse;
+  });
+}
+
+export async function reserveShowcaseOrder(db: DbExecutor, p: StorefrontPrincipal, key: string, raw: unknown) {
+  const input = parseInput(showcaseOrderSchema, raw);
+  return workflowCommand<OrderResponse>(db, p, "showcase-reserve", key, input, async ctx => {
+    const { state, confirmation } = await reserveShowcaseItems(ctx, p, key, input);
+    const { request } = await createFulfillment(ctx, p, state, confirmation);
+    return { status: 201, body: { reservationId: state.header.id, fulfillmentRequestId: request.id,
+      status: "REQUESTED", expiresAt: state.header.expiresAt.toISOString() } };
   });
 }
 

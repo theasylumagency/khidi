@@ -195,7 +195,6 @@ export async function applyStockMovementBatch(db: DbExecutor, actor: DomainActor
         requireCondition(proofs.assertApprovedCountLine, "Count workflow must verify its approved line inside the transaction.");
         await proofs.assertApprovedCountLine!(ctx,m);
       }
-      if (r.precondition === "RETURN" && proofs.assertScanConfirmedReturn) await proofs.assertScanConfirmedReturn(ctx,m);
       if (r.precondition.startsWith("LOST")) requireCondition(proofs.cancelLostFulfillmentLine, "Lost-unit workflow must cancel the line in the same transaction.");
       if (m.type === "COMMIT" && lineState(history,m).cod) {
         const index = movements.indexOf(m);
@@ -217,6 +216,10 @@ export async function applyStockMovementBatch(db: DbExecutor, actor: DomainActor
         const confirmations = await ctx.tx.select().from(unitConfirmations).where(inArray(unitConfirmations.id,ids));
         requireCondition(confirmations.length === ids.length, "The workflow unit confirmation is missing.");
         scanConfirmed = confirmations.every((c)=>c.method === "SCAN");
+        if (r.precondition === "RETURN" && proofs.assertScanConfirmedReturn) {
+          requireCondition(scanConfirmed, "Scan-confirmed returns require a scan proof for each unit.");
+          await proofs.assertScanConfirmedReturn(ctx, { ...m, scanConfirmed });
+        }
       }
       const d = r.deltas.map((coefficient)=>coefficient*m.quantity);
       const nextP = { shelf:p!.shelf+d[0]!, staging:p!.staging+d[1]!, allocatedTotal:p!.allocatedTotal+d[2]! };
@@ -243,8 +246,21 @@ export async function applyStockMovementBatch(db: DbExecutor, actor: DomainActor
       if (m.type === "COMMIT" && principal) {
         const [snapshot] = m.reservationLineId ? await ctx.tx.select().from(reservationLines).where(and(eq(reservationLines.id,m.reservationLineId),eq(reservationLines.reservationId,m.reservationId!),eq(reservationLines.allocationId,m.allocationId!),eq(reservationLines.skuId,m.skuId))) : [];
         requireCondition(snapshot, "COMMIT requires the frozen reservation accounting snapshot.");
-        row.sellerAccountingItemId=snapshot!.sellerAccountingItemId; row.sellerAccountingName=snapshot!.sellerAccountingName;
-        row.ownerAccountingItemId=snapshot!.ownerAccountingItemId; row.ownerAccountingName=snapshot!.ownerAccountingName;
+        if (snapshot!.showcaseHold && !snapshot!.sellerMappingId) {
+          const active = await ctx.tx.select().from(accountingMappings).where(and(eq(accountingMappings.skuId, m.skuId),
+            eq(accountingMappings.active, true), inArray(accountingMappings.legalEntityId, [pool.ownerEntityId, store!.sellerEntityId])));
+          const mapping = (entityId: string) => {
+            const options = active.filter(item => item.legalEntityId === entityId);
+            return options.length === 1 ? options[0] : options.find(item => item.isPrimary);
+          };
+          const seller = mapping(store!.sellerEntityId), owner = mapping(pool.ownerEntityId);
+          requireCondition(seller && owner, "Staff handover requires the owner and seller accounting mappings.");
+          row.sellerAccountingItemId = seller!.accountingItemId; row.sellerAccountingName = seller!.accountingName;
+          row.ownerAccountingItemId = owner!.accountingItemId; row.ownerAccountingName = owner!.accountingName;
+        } else {
+          row.sellerAccountingItemId=snapshot!.sellerAccountingItemId; row.sellerAccountingName=snapshot!.sellerAccountingName;
+          row.ownerAccountingItemId=snapshot!.ownerAccountingItemId; row.ownerAccountingName=snapshot!.ownerAccountingName;
+        }
       } else if (m.type === "COMMIT") {
         const mappings = await ctx.tx.select().from(accountingMappings).where(and(eq(accountingMappings.skuId,m.skuId),inArray(accountingMappings.legalEntityId,[pool.ownerEntityId,store!.sellerEntityId])))
           .orderBy(desc(accountingMappings.active),desc(accountingMappings.updatedAt),desc(accountingMappings.id));

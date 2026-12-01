@@ -1042,6 +1042,7 @@ export const inventoryNotifications = pgTable("inventory_notifications", {
 
 
 export const reservations = pgTable("reservations", {
+  showcaseHold: boolean("showcase_hold").notNull().default(false),
   id: uuid("id").primaryKey(),
   storefrontId: uuid("storefront_id").notNull().references(() => storefronts.id),
   storefrontOrderRef: text("storefront_order_ref").notNull(),
@@ -1073,6 +1074,7 @@ export const reservationItems = pgTable("reservation_items", {
 });
 
 export const reservationLines = pgTable("reservation_lines", {
+  showcaseHold: boolean("showcase_hold").notNull().default(false),
   id:uuid("id").primaryKey(),
   reservationId:uuid("reservation_id").notNull().references(()=>reservations.id),
   itemId:uuid("item_id").notNull().references(()=>reservationItems.id),
@@ -1081,12 +1083,12 @@ export const reservationLines = pgTable("reservation_lines", {
   parentBundleSkuId:uuid("parent_bundle_sku_id").references(()=>skus.id),
   quantity:integer("quantity").notNull(),
   releasedQuantity:integer("released_quantity").notNull().default(0),
-  sellerMappingId:uuid("seller_mapping_id").notNull().references(()=>accountingMappings.id),
-  sellerAccountingItemId:text("seller_accounting_item_id").notNull(),
-  sellerAccountingName:text("seller_accounting_name").notNull(),
-  ownerMappingId:uuid("owner_mapping_id").notNull().references(()=>accountingMappings.id),
-  ownerAccountingItemId:text("owner_accounting_item_id").notNull(),
-  ownerAccountingName:text("owner_accounting_name").notNull()
+  sellerMappingId:uuid("seller_mapping_id").references(()=>accountingMappings.id),
+  sellerAccountingItemId:text("seller_accounting_item_id"),
+  sellerAccountingName:text("seller_accounting_name"),
+  ownerMappingId:uuid("owner_mapping_id").references(()=>accountingMappings.id),
+  ownerAccountingItemId:text("owner_accounting_item_id"),
+  ownerAccountingName:text("owner_accounting_name")
 });
 
 export const fulfillmentRequests = pgTable("fulfillment_requests", {

@@ -32,6 +32,7 @@ it("reserves only the availability-pool allocation, freezes accounting at RESERV
   expect(line).toMatchObject({allocationId:f.as[0]!.id,sellerAccountingName:"M9 fixture",quantity:2});
   const [other]=await f.db.select().from(allocationBalances).where(eq(allocationBalances.allocationId,f.as[1]!.id));
   expect(other).toMatchObject({reserved:0});
+  if (!line?.sellerMappingId) throw new Error("Expected a frozen seller accounting mapping");
   await f.db.update(accountingMappings).set({active:false,accountingName:"Changed"}).where(eq(accountingMappings.id,line!.sellerMappingId));
   await f.db.update(storefronts).set({active:false}).where(eq(storefronts.id,f.store.id));
   await workflowCommand(f.db,f.principal,"commit-test",createUuidV7(),{id:first.body.reservationId},async(ctx)=>{
