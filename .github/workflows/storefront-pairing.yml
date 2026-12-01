@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'packages/publishing/src/showcase*'
+      - 'packages/publishing/src/webhook*'
+      - 'packages/publishing/src/catalog-v1.test.ts'
       - 'apps/hub/src/lib/storefront-api*'
       - '**/*accounting*'
       - '**/*reauthentication*'
