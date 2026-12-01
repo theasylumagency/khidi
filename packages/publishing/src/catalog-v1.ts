@@ -7,6 +7,7 @@ import { AppError } from "@khidi/shared";
 import { canonicalExternalId, eligibleCanonicalProducts } from "./canonical-eligibility.ts";
 export { canonicalExternalId } from "./canonical-eligibility.ts";
 import { canonicalPhotoPlan } from "./canonical-photo.ts";
+import { readCanonicalActivations } from "./canonical-activation.ts";
 export { readCanonicalPhoto } from "./canonical-photo.ts";
 import { storefrontProduct } from "./storefront-api.ts";
 
@@ -66,6 +67,7 @@ export async function storefrontCatalogV1(db: DbExecutor, storeId: string) {
       const types = new Map(product_types.map((t) => [t.id, t]));
       const categoryMap = new Map(categories.map(c => [c.id, c]));
       const labels = new Map(spec_vocabulary.map((s) => [s.key, s.label]));
+      const activated = new Map((await readCanonicalActivations(tx,storeId)).map(a=>[a.sku_id,a]));
       const products = [];
       for await (const { row, publicProduct, publicText } of eligibleCanonicalProducts(tx, storeId, product_types)) {
         // Extend the existing vocabularies only for eligible canonical products.
@@ -155,6 +157,7 @@ export async function storefrontCatalogV1(db: DbExecutor, storeId: string) {
           relations: links,
           media: publicMedia(publicProduct.media),
           ...(canonical_gallery ? { canonical_gallery } : {}),
+          ...(activated.get(row.sku_id)?.external_id === canonicalExternalId(row.sku_id,row.external_id) ? { canonical_active: true as const } : {}),
           compatibility: null,
           videos: [],
           codes: {},

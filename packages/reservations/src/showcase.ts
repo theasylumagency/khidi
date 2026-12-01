@@ -1,16 +1,18 @@
-import { eq } from "drizzle-orm";
-import { reservationItems, reservationLines, reservations, storefronts } from "@khidi/db";
+import { and, eq, inArray } from "drizzle-orm";
+import { allocations, bundleComponents, reservationItems, reservationLines, reservations, storefronts } from "@khidi/db";
 import type { DomainTransactionContext } from "@khidi/domain";
 import { acquireDomainLocks, IDENTITY_CATALOG_LOCK, INVENTORY_CONFIGURATION_LOCK, priceLockKey } from "@khidi/domain/locking";
 import { applyWorkflowStockMovements } from "@khidi/inventory/workflow";
-import { readShowcaseRows } from "@khidi/publishing/showcase";
+import { readCanonicalActivations, readCanonicalCandidate, readShowcaseRows } from "@khidi/publishing/showcase";
+import { getSkuReserveEligibility } from "@khidi/publishing";
+import { assertBundleSingleOwner } from "./bundle-owner.ts";
 import { createUuidV7 } from "@khidi/shared";
 import { z } from "zod";
 import { databaseNow, demand, movement, scheduleExpiry, type Line, type StorefrontPrincipal } from "./internal.ts";
 
 export const showcaseOrderSchema = z.object({
   action: z.literal("reserve"), confirmBy: z.string().datetime(), delivery: z.enum(["pickup", "delivery"]),
-  items: z.array(z.object({ productId: z.string().max(40).regex(/^at-[1-9]\d*$/),
+  items: z.array(z.object({ productId: z.string().max(40).regex(/^(?:at-[1-9]\d*|p-[a-f0-9]{32})$/),
     quantity: z.number().int().min(1).max(999), unitPrice: z.number().int().positive().max(2147483647) }).strict()).min(1).max(100)
 }).strict().refine(input => new Set(input.items.map(item => item.productId)).size === input.items.length);
 
@@ -21,10 +23,19 @@ export async function reserveShowcaseItems(ctx: DomainTransactionContext, p: Sto
   demand(store?.active && store.availabilityPoolId, "Missing availability pool.");
   const ids = input.items.map(item => item.productId);
   const initial = await readShowcaseRows(ctx.tx, store.key, ids);
-  await acquireDomainLocks(ctx.tx, { advisoryKeys: initial.map(row => priceLockKey(row.sku_id)),
-    skuIds: initial.map(row => row.sku_id),
-    allocationIds: initial.flatMap(row => row.allocation_id ? [row.allocation_id] : []) });
+  const initialActivated = (await readCanonicalActivations(ctx.tx,store.id)).filter(a=>ids.includes(a.external_id));
+  const requestedSkuIds=[...new Set([...initial.map(r=>r.sku_id),...initialActivated.map(a=>a.sku_id)])];
+  demand(requestedSkuIds.length>0,"Stock unavailable.");
+  // Same complete lock order as ordinary reservations, including bundle components.
+  const components=await ctx.tx.select().from(bundleComponents).where(inArray(bundleComponents.bundleSkuId,requestedSkuIds));
+  const skuIds=[...new Set([...requestedSkuIds,...components.map(c=>c.componentSkuId)])];
+  await acquireDomainLocks(ctx.tx,{advisoryKeys:requestedSkuIds.map(priceLockKey),skuIds});
+  const ownedAllocations=await ctx.tx.select().from(allocations).where(and(eq(allocations.storefrontId,store.id),
+    eq(allocations.poolId,store.availabilityPoolId),inArray(allocations.skuId,skuIds)));
+  await acquireDomainLocks(ctx.tx,{allocationIds:ownedAllocations.map(a=>a.id)});
+  const lockedIds=new Set(skuIds), lockedAllocations=new Set(ownedAllocations.map(a=>a.id));
   const rows = await readShowcaseRows(ctx.tx, store.key, ids);
+  const activated = new Map((await readCanonicalActivations(ctx.tx,store.id)).map(a=>[a.external_id,a]));
   const paymentMethod = input.delivery === "pickup" ? "PAY_ON_PICKUP" : "CASH_ON_DELIVERY";
   const timeout = store.reservationPolicyJson[paymentMethod];
   demand(Number.isInteger(timeout) && timeout > 0, "Invalid reservation timeout.");
@@ -38,8 +49,38 @@ export async function reserveShowcaseItems(ctx: DomainTransactionContext, p: Sto
   const pools = new Map<string, string>();
   const prices = [];
   for (const item of input.items) {
+    const canonical = activated.get(item.productId);
+    if (canonical) {
+      demand(lockedIds.has(canonical.sku_id),"Product changed during checkout.");
+      const candidate=await readCanonicalCandidate(ctx.tx,store.id,item.productId);
+      demand(candidate?.row.sku_id===canonical.sku_id && candidate.publicText(canonical.slug),"Canonical product is not published.");
+      const facts=await getSkuReserveEligibility(ctx.tx,{skuId:canonical.sku_id,storefrontId:store.id,locale:"ka"});
+      demand(facts.sellable && facts.price && facts.price.currency==="GEL" && (facts.price.basePriceMinor??0)>0,
+        "The canonical product cannot be reserved.");
+      demand(facts.stock.availableToSell>=item.quantity && item.unitPrice>=facts.price.basePriceMinor!,"Stock unavailable or price below source floor.");
+      assertBundleSingleOwner(facts.stock.composedBundle,facts.stock.components);
+      const [entry]=await ctx.tx.insert(reservationItems).values({id:createUuidV7(),reservationId:header!.id,
+        skuId:canonical.sku_id,quantity:item.quantity,composedBundle:facts.stock.composedBundle,
+        basePriceMinor:facts.price.basePriceMinor!,basePriceId:facts.price.id,currency:"GEL",vatIncluded:facts.price.vatIncluded}).returning();
+      for(const component of facts.stock.components) {
+        demand(component.allocationId && component.poolId && lockedIds.has(component.skuId) && lockedAllocations.has(component.allocationId),
+          "Missing or changed canonical allocation.");
+        const quantity=item.quantity*component.componentQuantity;
+        demand(Number.isSafeInteger(quantity) && quantity>0 && quantity<=2147483647,"Component quantity overflow.");
+        const [line]=await ctx.tx.insert(reservationLines).values({id:createUuidV7(),reservationId:header!.id,itemId:entry!.id,
+          skuId:component.skuId,allocationId:component.allocationId,quantity,showcaseHold:true,
+          parentBundleSkuId:facts.stock.composedBundle?canonical.sku_id:null,
+          sellerMappingId:component.sellerMapping?.id,sellerAccountingItemId:component.sellerMapping?.accountingItemId,
+          sellerAccountingName:component.sellerMapping?.accountingName,ownerMappingId:component.ownerMapping?.id,
+          ownerAccountingItemId:component.ownerMapping?.accountingItemId,ownerAccountingName:component.ownerMapping?.accountingName}).returning();
+        lines.push(line!);
+        pools.set(component.allocationId,component.poolId);
+      }
+      prices.push({skuId:canonical.sku_id,finalUnitPriceMinor:item.unitPrice,currency:"GEL" as const});
+      continue;
+    }
     const row = rows.find(r => r.product?.id === item.productId);
-    demand(row?.allocation_id && row.pool_id && row.product && (row.available ?? 0) >= item.quantity, "Stock unavailable.");
+    demand(row?.allocation_id && row.pool_id && row.product && lockedIds.has(row.sku_id) && lockedAllocations.has(row.allocation_id) && (row.available ?? 0) >= item.quantity, "Stock unavailable.");
     const basePriceMinor = Math.round((row.product.price.base ?? 0) * 100);
     demand(basePriceMinor > 0 && item.unitPrice >= basePriceMinor, "Price unavailable or below the source floor.");
     const [entry] = await ctx.tx.insert(reservationItems).values({ id: createUuidV7(), reservationId: header!.id,
