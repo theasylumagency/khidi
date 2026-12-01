@@ -12,6 +12,7 @@ import { getCurrentPrincipal } from "../lib/session.ts";
 import "../components/scanning.css";
 import "./hub.css";
 import "./signature.css";
+import "./ui-kit.css";
 import "../components/catalog-review.css";
 
 export const metadata: Metadata = {
