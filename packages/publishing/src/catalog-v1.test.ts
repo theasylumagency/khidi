@@ -156,11 +156,11 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         await expect(readCanonicalPhoto(tx,f.stores[1]!.id,nativeId,nativeDigest,{readPrivate:nativeRead})).rejects.toMatchObject({code:"NOT_FOUND"});
         await expect(readCanonicalPhoto(tx,f.store.id,nativeId,"f".repeat(64),{readPrivate:nativeRead})).rejects.toMatchObject({code:"NOT_FOUND"});
         expect(nativeRead).toHaveBeenCalledTimes(1);
+        expect(await storefrontCatalogV1(tx, f.store.id)).toEqual(catalog);
         // The old showcase must not activate new native products in this preview stage.
         await tx.execute(sql`UPDATE skus SET lifecycle_state='INTAKE',reverification_required=false WHERE id=${native.sku.id}`);
         expect((await storefrontCatalogV1(tx,f.store.id)).products.map(p=>p.id)).toEqual([baseline.id]);
         expect(JSON.stringify(catalog)).not.toMatch(/private|legacy\.example|KH-\d/i);
-        expect(await storefrontCatalogV1(tx, f.store.id)).toEqual(catalog);
         expect((await storefrontCatalogV1(tx, f.stores[1]!.id)).products).toEqual([]);
         vi.stubEnv("KHIDI_SHOWCASE_STOREFRONT_KEY", f.store.key);
         await expect(storefrontShowcase(tx, f.stores[1]!.key)).rejects.toMatchObject({ code: "NOT_FOUND" });
