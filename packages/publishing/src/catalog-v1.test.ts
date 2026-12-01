@@ -9,7 +9,7 @@ import { fanoutStorefrontEvents } from "./webhooks.ts";
 import { projectWebhook } from "./webhook-projection.ts";
 import { createUuidV7 } from "@khidi/shared";
 import { reservationFixture } from "../../reservations/src/reservation.test-fixture.ts";
-import { projectShowcaseProduct, readShowcasePhoto, storefrontShowcase } from "./showcase.ts";
+import { activateCanonical, projectShowcaseProduct, readCanonicalActivations, readShowcasePhoto, storefrontHybridShowcase, storefrontShowcase } from "./showcase.ts";
 import { canonicalExternalId, readCanonicalPhoto, storefrontCatalogV1 } from "./catalog-v1.ts";
 import { setPrice, withdrawPrice } from "../../pricing/src/index.ts";
 
@@ -95,7 +95,9 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
       category_id=(SELECT id FROM categories WHERE key='AGRI_MACHINERY') WHERE id=${f.sku.id}`);
         await tx.execute(sql`INSERT INTO image_master_versions
           (id,image_id,version,storage_key,sha256,bytes,width,height,derivatives_json)
-          SELECT gen_random_uuid(),id,1,'master/'||id||'/v1/main.jpg',master_sha256,100,800,800,'{}'::jsonb
+          SELECT gen_random_uuid(),id,1,'master/'||id||'/v1/main.jpg',master_sha256,100,800,800,
+            jsonb_build_object('web',jsonb_build_object('key','master/'||id||'/v1/800.webp','sha256',repeat('a',64),
+              'bytes',12,'width',800,'format','webp','contentType','image/webp'))
           FROM product_images WHERE sku_id=${f.sku.id} AND role='MAIN'`);
         await tx.execute(sql`INSERT INTO image_publications(id,image_id,sku_id,master_version,object_key,width,format,sha256,status)
           SELECT gen_random_uuid(),im.id,s.id,1,s.canonical_slug||'-1-'||w||'.webp',w,'webp',repeat('a',64),'PUBLISHED'
@@ -157,6 +159,46 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         await expect(readCanonicalPhoto(tx,f.store.id,nativeId,"f".repeat(64),{readPrivate:nativeRead})).rejects.toMatchObject({code:"NOT_FOUND"});
         expect(nativeRead).toHaveBeenCalledTimes(1);
         expect(await storefrontCatalogV1(tx, f.store.id)).toEqual(catalog);
+        // Exercise irreversible handover and mixed checkout in a savepoint; keep the legacy regression below.
+        vi.stubEnv("KHIDI_SHOWCASE_STOREFRONT_KEY", f.store.key);
+        const rollbackHybrid = new Error("rollback hybrid fixture");
+        await expect(tx.transaction(async hybridTx=>{
+          const nativePlan={action:"activate_canonical" as const,productId:nativeId,gallery:["canonical/"+nativeDigest+".webp"]};
+          await expect(activateCanonical(hybridTx,f.principal,createUuidV7(),{...nativePlan,gallery:["canonical/"+"f".repeat(64)+".webp"]})).rejects.toMatchObject({code:"PRECONDITION_FAILED"});
+          await expect(activateCanonical(hybridTx,{...f.principal,storefrontId:f.stores[1]!.id},createUuidV7(),nativePlan)).rejects.toMatchObject({code:"NOT_FOUND"});
+          const activationKey=createUuidV7();
+          expect((await activateCanonical(hybridTx,f.principal,activationKey,nativePlan)).body).toEqual({activated:true});
+          expect((await activateCanonical(hybridTx,f.principal,activationKey,nativePlan)).replayed).toBe(true);
+          const hybrid=await storefrontHybridShowcase(hybridTx,f.store.key);
+          expect(hybrid.source.canonical_activated_ids).toEqual([nativeId]);
+          expect(hybrid.products).toHaveLength(3);
+          expect(hybrid.products.find(p=>p.id===nativeId)).toMatchObject({catalog_origin:"canonical",canonical_active:true,
+            media:[{file:"canonical/"+nativeDigest+".webp",role:"main",position:1,width:1600}]});
+          expect((await storefrontShowcase(hybridTx,f.store.key)).products).toHaveLength(2);
+          const mixed={action:"reserve",confirmBy:new Date(Date.now()+600_000).toISOString(),delivery:"pickup",
+            items:[{productId:baseline.id,quantity:1,unitPrice:10000},{productId:nativeId,quantity:1,unitPrice:10000}]};
+          const receipt=await reserveShowcaseOrder(hybridTx,f.principal,createUuidV7(),mixed);
+          expect(receipt.body.status).toBe("REQUESTED");
+          const snapshots=(await hybridTx.execute<{sku_id:string; seller_mapping_id:string|null}>(sql`
+            SELECT sku_id,seller_mapping_id FROM reservation_lines WHERE reservation_id=${receipt.body.reservationId}`)).rows;
+          expect(snapshots).toHaveLength(2);
+          expect(snapshots.find(r=>r.sku_id===native.sku.id)?.seller_mapping_id).toBeTruthy();
+          await cancelStorefrontFulfillment(hybridTx,f.principal,createUuidV7(),{
+            fulfillmentRequestId:receipt.body.fulfillmentRequestId,reason:"Mixed fixture cancellation"});
+          expect((await storefrontHybridShowcase(hybridTx,f.store.key)).products.find(p=>p.id===nativeId)?.availability.available_to_sell).toBe(20);
+          const mappedPlan={action:"activate_canonical" as const,productId:baseline.id,gallery:["canonical/"+"a".repeat(64)+".webp"]};
+          expect((await activateCanonical(hybridTx,f.principal,createUuidV7(),mappedPlan)).body).toEqual({activated:true});
+          expect((await storefrontHybridShowcase(hybridTx,f.store.key)).products.find(p=>p.id===baseline.id)).toMatchObject({
+            slug:baseline.slug,catalog_origin:"canonical",name:"ნივთი"});
+          expect((await storefrontShowcase(hybridTx,f.store.key)).products.some(p=>p.id===baseline.id)).toBe(false);
+          await hybridTx.execute(sql`UPDATE skus SET lifecycle_state='INTAKE',reverification_required=false WHERE id=${f.sku.id}`);
+          const withdrawn=await storefrontHybridShowcase(hybridTx,f.store.key);
+          expect(withdrawn.source.canonical_activated_ids).toContain(baseline.id);
+          expect(withdrawn.products.some(p=>p.id===baseline.id)).toBe(false);
+          expect((await readCanonicalActivations(hybridTx,f.store.id))).toHaveLength(2);
+          await expect(reserveShowcaseOrder(hybridTx,f.principal,createUuidV7(),mixed)).rejects.toMatchObject({code:"PRECONDITION_FAILED"});
+          throw rollbackHybrid;
+        })).rejects.toBe(rollbackHybrid);
         // Retiring a type removes the product and its media plan from the same catalog.
         await tx.execute(sql`RESET ROLE`);
         await tx.execute(sql`UPDATE product_types SET active=false WHERE key='GENERATOR'`);
