@@ -237,9 +237,11 @@ export async function storefrontHybridShowcase(db:DbExecutor,storeKey:string) {
     const legacy=await storefrontShowcase(tx,storeKey,false);
     const canonical=await storefrontCatalogV1(tx,store.id);
     const byId=new Map(activations.map(a=>[a.external_id,a]));
+    const privateTerms=await getCanonicalConfidentialTerms(tx);
     const canonicalProducts=canonical.products.flatMap(p=>{
       const activated=byId.get(p.id);
-      if(!activated || !p.canonical_active || !p.canonical_gallery?.length) return [];
+      if(!activated || !p.canonical_active || !p.canonical_gallery?.length ||
+        !isPublicCanonicalText(activated.slug) || findConfidentialPhrase(activated.slug,privateTerms)) return [];
       // The URL is frozen at handover. Store-local files replace remote URLs.
       return [{...p,slug:activated.slug,catalog_origin:"canonical" as const,media:p.canonical_gallery.map(m=>({...m}))}];
     });
@@ -253,6 +255,6 @@ export async function storefrontHybridShowcase(db:DbExecutor,storeKey:string) {
     const generated=Math.max(Date.parse(legacy.generated_at),Date.parse(canonical.generated_at),
       ...activations.map(a=>new Date(a.activated_at).getTime()));
     return {...canonical,generated_at:new Date(generated).toISOString(),
-      source:{...legacy.source,transition:"canonical_v1"},products};
+      source:{...legacy.source,transition:"canonical_v1",canonical_activated_ids:activations.map(a=>a.external_id)},products};
   },{isolationLevel:"repeatable read",accessMode:"read only"});
 }
