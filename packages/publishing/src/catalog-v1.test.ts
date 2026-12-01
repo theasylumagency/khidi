@@ -10,7 +10,7 @@ import { projectWebhook } from "./webhook-projection.ts";
 import { createUuidV7 } from "@khidi/shared";
 import { reservationFixture } from "../../reservations/src/reservation.test-fixture.ts";
 import { projectShowcaseProduct, readShowcasePhoto, storefrontShowcase } from "./showcase.ts";
-import { storefrontCatalogV1 } from "./catalog-v1.ts";
+import { canonicalExternalId, readCanonicalPhoto, storefrontCatalogV1 } from "./catalog-v1.ts";
 import { setPrice, withdrawPrice } from "../../pricing/src/index.ts";
 
 it("exports a stable catalog v1 with only published own-store fields and prices", async () => {
@@ -18,6 +18,7 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
     connection = connectMigratorDatabase(),
     rollback = new Error("rollback catalog API fixture");
   const legacyOnly = await f.extraSku();
+  const native = await f.extraSku(true);
   await setPrice(f.db, f.actor, { skuId: legacyOnly.sku.id, storefrontId: f.stores[1]!.id, basePriceMinor: 77700 });
   try {
     await expect(
@@ -100,10 +101,24 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
           SELECT gen_random_uuid(),im.id,s.id,1,s.canonical_slug||'-1-'||w||'.webp',w,'webp',repeat('a',64),'PUBLISHED'
           FROM skus s JOIN product_images im ON im.sku_id=s.id CROSS JOIN unnest(ARRAY[400,800,1600]) w
           WHERE s.id=${f.sku.id} AND im.role='MAIN'`);
+        // A fully approved native SKU has no WordPress mapping.
+        await tx.execute(sql`UPDATE skus SET product_type_id=(SELECT id FROM product_types WHERE key='GENERATOR'),
+          category_id=(SELECT default_category_id FROM product_types WHERE key='GENERATOR') WHERE id=${native.sku.id}`);
+        const nativeImage = (await tx.execute<{id:string}>(sql`SELECT id FROM product_images WHERE sku_id=${native.sku.id} AND role='MAIN'`)).rows[0]!;
+        const nativeDigest = "e".repeat(64), nativeBytes = Buffer.from("RIFF0000WEBP");
+        const nativeKey = "master/" + nativeImage.id + "/v1/1600.webp";
+        const derivatives = { large: { key: nativeKey, sha256: nativeDigest, bytes: nativeBytes.length,
+          width: 1600, format: "webp", contentType: "image/webp", versionId: "native-v1" } };
+        await tx.execute(sql`INSERT INTO image_master_versions(id,image_id,version,storage_key,sha256,bytes,width,height,derivatives_json)
+          SELECT gen_random_uuid(),id,1,'master/'||id||'/v1/main.jpg',master_sha256,100,1600,1600,${JSON.stringify(derivatives)}::jsonb
+          FROM product_images WHERE id=${nativeImage.id}`);
+        await tx.execute(sql`INSERT INTO image_publications(id,image_id,sku_id,master_version,object_key,width,format,sha256,status)
+          SELECT gen_random_uuid(),${nativeImage.id},id,1,canonical_slug||'-1-1600.webp',1600,'webp',${nativeDigest},'PUBLISHED'
+          FROM skus WHERE id=${native.sku.id}`);
         await tx.execute(sql`SET LOCAL ROLE hub_app`);
         const catalog = await storefrontCatalogV1(tx, f.store.id);
         expect(catalog).toMatchObject({
-          ...metadata,
+          schema_version: metadata.schema_version,
           source: { kind: "khidi_api" },
           products: [
             {
@@ -120,9 +135,30 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
                 }
               ],
               codes: {}
+            },
+            {
+              id: canonicalExternalId(native.sku.id,null),
+              legacy_wp_id: null,
+              product_type: "GENERATOR",
+              name: "ნივთი",
+              canonical_gallery: [{file:"canonical/"+nativeDigest+".webp",role:"main",position:1,width:1600}],
+              data_quality: {score:0,issues:["legacy_score_not_applicable"]}
             }
           ]
         });
+        const nativeId = canonicalExternalId(native.sku.id,null);
+        expect(nativeId).toMatch(/^p-[a-f0-9]{32}$/);
+        expect(catalog.product_types.find(t=>t.id==="GENERATOR")).toBeTruthy();
+        expect(JSON.stringify(catalog)).not.toContain(nativeKey);
+        const nativeRead = vi.fn(async()=>nativeBytes);
+        expect(await readCanonicalPhoto(tx,f.store.id,nativeId,nativeDigest,{readPrivate:nativeRead})).toEqual(nativeBytes);
+        expect(nativeRead).toHaveBeenCalledWith(nativeKey,nativeDigest,"native-v1");
+        await expect(readCanonicalPhoto(tx,f.stores[1]!.id,nativeId,nativeDigest,{readPrivate:nativeRead})).rejects.toMatchObject({code:"NOT_FOUND"});
+        await expect(readCanonicalPhoto(tx,f.store.id,nativeId,"f".repeat(64),{readPrivate:nativeRead})).rejects.toMatchObject({code:"NOT_FOUND"});
+        expect(nativeRead).toHaveBeenCalledTimes(1);
+        // The old showcase must not activate new native products in this preview stage.
+        await tx.execute(sql`UPDATE skus SET lifecycle_state='INTAKE',reverification_required=false WHERE id=${native.sku.id}`);
+        expect((await storefrontCatalogV1(tx,f.store.id)).products.map(p=>p.id)).toEqual([baseline.id]);
         expect(JSON.stringify(catalog)).not.toMatch(/private|legacy\.example|KH-\d/i);
         expect(await storefrontCatalogV1(tx, f.store.id)).toEqual(catalog);
         expect((await storefrontCatalogV1(tx, f.stores[1]!.id)).products).toEqual([]);
