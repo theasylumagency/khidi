@@ -40,6 +40,7 @@ it("limits storefront workflow rights and writes the real key to ledger and audi
   for(const type of ["PICK_TO_STAGING","HANDOVER_OUT","STOCK_IN"] as const)
     await expect(applyWorkflowStockMovements(f.db,principal,[{...f.line,reservationLineId:line!.id,type,quantity:1}])).rejects.toMatchObject({code:"FORBIDDEN"});
   await expect(applyWorkflowStockMovements(f.db,{...principal,storefrontId:f.stores[1]!.id},[{...f.line,type:"COMMIT",quantity:1}])).rejects.toMatchObject({code:"FORBIDDEN"});
+  if (!line?.sellerMappingId) throw new Error("Standard reservations require the seller mapping snapshot");
   await f.db.update(accountingMappings).set({accountingName:"Changed later"}).where(eq(accountingMappings.id,line!.sellerMappingId));
   const result=await applyWorkflowStockMovements(f.db,principal,[{...f.line,reservationLineId:line!.id,type:"COMMIT",quantity:1}]);
   expect(result.rows[0]).toMatchObject({actorUserId:null,actorType:"STOREFRONT_SERVICE",actorId:principal.apiKeyId,sellerAccountingName:line!.sellerAccountingName});

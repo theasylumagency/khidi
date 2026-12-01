@@ -101,7 +101,7 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
           codes: {}, media: [{ file: baseline.media[0]!.file, role: "main", position: 1 }] });
         expect(JSON.stringify(trial)).not.toMatch(/legacy\.example|source_url|"supplier"/);
         const key = createUuidV7();
-        const input = { action: "reserve", delivery: "pickup", items: [
+        const input = { action: "reserve", confirmBy: new Date(Date.now() + 600000).toISOString(), delivery: "pickup", items: [
           { productId: baseline.id, unitPrice: 400000, quantity: 60 }] };
         await expect(reserveShowcaseOrder(tx, f.principal, createUuidV7(), { ...input,
           items: [...input.items, { productId: "at-99999999", unitPrice: 1, quantity: 1 }] })).rejects.toThrow();
