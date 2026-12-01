@@ -1,0 +1,82 @@
+name: Verify the Khidi 44 release switch
+on:
+  push:
+    branches: ['ops/deploy-reauth-44']
+permissions:
+  contents: read
+jobs:
+  verify-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the release script
+        run: bash -n ops/deploy-reauth-44.sh
+      - name: Exercise failed health checks, rollback and successful cutover in a temporary repository
+        shell: bash
+        run: |
+          set -- "$PWD/ops/deploy-reauth-44.sh"
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          live=$work/live
+          mkdir -p "$work/bin" "$live/apps/hub/.next/static/chunks"
+          git -C "$live" init -q -b main
+          git -C "$live" config user.email deploy-test@example.invalid
+          git -C "$live" config user.name test
+          echo /.notused >"$live/.gitignore"
+          echo before >"$live/release"
+          git -C "$live" add .gitignore release
+          git -C "$live" commit -qm before
+          base=$(git -C "$live" rev-parse HEAD)
+          echo after >"$live/release"
+          git -C "$live" add release
+          git -C "$live" commit -qm after
+          target=$(git -C "$live" rev-parse HEAD)
+          git clone -q --bare "$live" "$work/origin"
+          git -C "$live" remote add origin "$work/origin"
+          git -C "$live" reset --keep "$base"
+          echo BEFORE >"$live/apps/hub/.next/BUILD_ID"
+          for c in flock sleep; do printf '#!/bin/bash\nexit 0\n' >"$work/bin/$c"; done
+          cat >"$work/bin/sudo" <<'EOF'
+          #!/bin/bash
+          if [[ $1 == -v ]]; then exit 0; fi
+          exec "$@"
+          EOF
+          cat >"$work/bin/systemctl" <<'EOF'
+          #!/bin/bash
+          case "$1" in stop|start) echo "$1" >>"$release_log";; esac
+          EOF
+          cat >"$work/bin/corepack" <<'EOF'
+          #!/bin/bash
+          if [[ $* == *' build' ]]; then
+            mkdir -p apps/hub/.next/static/chunks
+            echo AFTER >apps/hub/.next/BUILD_ID
+            echo passkey.reauth_setup_help >apps/hub/.next/static/chunks/chunk.js
+          fi
+          EOF
+          cat >"$work/bin/curl" <<'EOF'
+          #!/bin/bash
+          url=${!#}
+          if [[ $url == */api/health ]]; then echo '{"service":"khidi-hub","status":"ok","database":"connected"}'
+          elif [[ $fixture_mode == failed ]]; then echo corrupt
+          else cat "$release_live/apps/hub/.next/static/chunks/chunk.js"
+          fi
+          EOF
+          # CI's health signature is independently checked against the production route. Avoid 45 Node starts in the failure fixture.
+          cat >"$work/bin/node" <<'EOF'
+          #!/bin/bash
+          grep -q '"database":"connected"'
+          EOF
+          chmod +x "$work/bin/"*
+          export PATH="$work/bin:$PATH" release_live="$live" release_log="$work/switches"
+          sed -e "s@^base=.*@base=$base@" -e "s@^target=.*@target=$target@" -e "s@^cd /srv/agrotrade/khidi@cd \"$live\"@" "$1" >"$work/run"
+          export fixture_mode=failed
+          if bash "$work/run" >"$work/out" 2>&1; then cat "$work/out"; exit 1; fi
+          grep -q KHIDI_PREVIOUS_RELEASE_RESTORED "$work/out" || { cat "$work/out"; exit 2; }
+          [[ $(git -C "$live" rev-parse HEAD) == "$base" && $(cat "$live/apps/hub/.next/BUILD_ID") == BEFORE ]]
+          export fixture_mode=ok
+          bash "$work/run" >"$work/out" 2>&1 || { cat "$work/out"; exit 3; }
+          grep 'KHIDI_REAUTH_LIVE_OK' "$work/out"
+          [[ $(git -C "$live" rev-parse HEAD) == "$target" && $(cat "$live/apps/hub/.next/BUILD_ID") == AFTER ]]
+          echo RELEASE_FIXTURE_ROLLBACK_AND_CUTOVER_OK
