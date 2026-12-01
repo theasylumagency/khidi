@@ -9,7 +9,7 @@ import { fanoutStorefrontEvents } from "./webhooks.ts";
 import { projectWebhook } from "./webhook-projection.ts";
 import { createUuidV7 } from "@khidi/shared";
 import { reservationFixture } from "../../reservations/src/reservation.test-fixture.ts";
-import { storefrontShowcase } from "./showcase.ts";
+import { projectShowcaseProduct, storefrontShowcase } from "./showcase.ts";
 import { storefrontCatalogV1 } from "./catalog-v1.ts";
 import { setPrice, withdrawPrice } from "../../pricing/src/index.ts";
 
@@ -53,17 +53,37 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
           name: "Sample motor",
           slug: "sample-motor", legacy_wp_id: wp, category: "AGRI_MACHINERY", product_type: "MOTOBLOCK",
           brand: null, model: null, subtitle: null, visible: true, attributes: {}, specs: [], features: [],
-          description: "private baseline",
+          description: "private baseline", relations: [],
           price: { base: 4000 },
-          media: [{ file: "originals/abcdefabcdef1234_motor.jpg", role: "main", position: 1, source_url: "https://legacy.example/private.jpg" }],
+          media: [{ file: "originals/abcdefabcdef1234_motor.jpg", role: "main" as const, position: 1, source_url: "https://legacy.example/private.jpg" }],
           codes: { supplier: "private" },
           data_quality: { score: 80, issues: [] }
         };
         await tx.execute(
           sql`INSERT INTO catalog_v1_items VALUES (${baseline.id},${wp},${f.sku.id},${src},${JSON.stringify(baseline)}::jsonb)`
         );
-        const legacyBaseline = { ...baseline, id: "at-" + (wp + 1), legacy_wp_id: wp + 1, slug: "legacy-motor" };
+        const legacyBaseline = { ...baseline, id: "at-" + (wp + 1), legacy_wp_id: wp + 1, slug: "legacy-motor",
+          subtitle: "Old number", specs: [{ key: "power_hp", label: "სიმძლავრე", value: "5", num: 5, unit: "hp" }],
+          attributes: { shaft: "old" }, features: ["Old feature"],
+          media: [baseline.media[0]!, { ...baseline.media[0]!, file: "originals/1111222233334444_second.jpg", role: "gallery" as const, position: 2 }] };
         await tx.execute(sql`INSERT INTO catalog_v1_items VALUES (${legacyBaseline.id},${wp + 1},${legacyOnly.sku.id},${src},${JSON.stringify(legacyBaseline)}::jsonb)`);
+        const review = createUuidV7(), firstPhoto = createUuidV7(), secondPhoto = createUuidV7();
+        await tx.execute(sql`INSERT INTO catalog_legacy_products(id,batch_id,wordpress_id,source_status,baseline,review_source)
+          VALUES (${review},${batch},${wp+1},'PUBLISHED','{}','{}')`);
+        for (const [i,photoId,key] of [[1,firstPhoto,"abcdefabcdef1234"],[2,secondPhoto,"1111222233334444"]] as const) {
+          await tx.execute(sql`INSERT INTO catalog_review_photos(id,batch_id,asset_key,source_url,audit,raw_key,raw_sha256,preview_key,preview_sha256)
+            VALUES (${photoId},${batch},${key},'https://legacy.example/private.jpg','{}',${"raw/"+photoId},${"a".repeat(64)},${"preview/"+photoId},${"b".repeat(64)})`);
+          await tx.execute(sql`INSERT INTO catalog_review_photo_links VALUES (${batch},${review},${photoId},${i})`);
+        }
+        const accepted = (value: string[]) => ({ value, verdict: "EDIT", unknown: false, reason: "" });
+        const response = { assortment: "ACTIVE", fields: {
+          name: accepted(["Reviewed motor"]), description: accepted(["Reviewed description"]),
+          facts: accepted(["სიმძლავრე: 8 ცხ.ძ.", "supplier: confidential"]),
+          kit: accepted(["საბურავი"]), links: accepted(["compare:"+wp, "fits:9999999"]),
+          photos: accepted([secondPhoto,firstPhoto])
+        }, answers: [] };
+        await tx.execute(sql`INSERT INTO catalog_feedback_entries(id,product_id,actor_id,revision,submitted,response,card)
+          VALUES (${createUuidV7()},${review},${f.actor.userId!},1,true,${JSON.stringify(response)}::jsonb,'{}')`);
         await tx.execute(sql`UPDATE skus SET product_type_id=(SELECT id FROM product_types WHERE key='MOTOBLOCK'),
       category_id=(SELECT id FROM categories WHERE key='AGRI_MACHINERY') WHERE id=${f.sku.id}`);
         await tx.execute(sql`INSERT INTO image_master_versions
@@ -131,6 +151,26 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
           codes: {}, media: [{ file: baseline.media[0]!.file, role: "main", position: 1 }] });
         expect(JSON.stringify(trial)).not.toMatch(/legacy\.example|source_url|"supplier"/);
         expect(trial.products.find(p => p.id === legacyBaseline.id)?.price.base).toBe(4000);
+        const reviewed = trial.products.find(p => p.id === legacyBaseline.id)!;
+        expect(reviewed).toMatchObject({ name: "Reviewed motor", description: "Reviewed description", subtitle: null,
+          specs: [{ key: "power_hp", label: "სიმძლავრე", value: "8 ცხ.ძ.", source: "editorial" }],
+          attributes: {}, features: [], kit: ["საბურავი"],
+          editorial_links: [{ kind: "compare", product_id: baseline.id }], relations: [], compatibility: null,
+          photo_selection_pending: false, media: [
+            { file: legacyBaseline.media[1]!.file, role: "main", position: 1 },
+            { file: legacyBaseline.media[0]!.file, role: "gallery", position: 2 }
+          ] });
+        expect(JSON.stringify(reviewed)).not.toContain(firstPhoto);
+        expect(JSON.stringify(reviewed)).not.toContain(secondPhoto);
+        expect(JSON.stringify(reviewed.specs)).not.toContain('"num"');
+        const pending = projectShowcaseProduct(legacyBaseline,
+          { photos: [secondPhoto] }, [], null);
+        expect(pending?.photo_selection_pending).toBe(true);
+        expect(pending?.media).toHaveLength(2);
+        expect(pending?.media[0]).toMatchObject({file: legacyBaseline.media[0]!.file, role:"main"});
+        const removed = projectShowcaseProduct(legacyBaseline,
+          { facts: [], kit: [], links: [], photos: [] }, [], null);
+        expect(removed).toMatchObject({ specs: [], features: [], attributes: {}, kit: [], editorial_links: [], media: [], photo_selection_pending: false });
         await tx.execute(sql`UPDATE skus SET lifecycle_state='INTAKE', reverification_required=false WHERE id=${f.sku.id}`);
         await tx.execute(sql`UPDATE accounting_mappings SET active=false WHERE sku_id=${f.sku.id}`);
         expect((await storefrontCatalogV1(tx, f.store.id)).products).toHaveLength(0);
