@@ -1,12 +1,57 @@
+/* Legacy wrapper still used by the CSV importer and product price history. */
 .pricing { display: grid; gap: 1rem; }
-.pricing form, .pricing .price-actions { display: flex; gap: .8rem; flex-wrap: wrap; align-items: end; }
 .pricing label { display: grid; gap: .3rem; }
-.pricing label:has(> input[type="checkbox"]) { display: flex; align-items: center; gap: .5rem; }
-.pricing input, .pricing select, .pricing button, .pricing textarea { font: inherit; padding: .45rem; border: 1px solid #94a3b8; border-radius: .25rem; }
-.pricing input[inputmode="decimal"] { width: 11ch; display: block; margin-top: .3rem; }
 .pricing fieldset { border: 0; padding: 0; min-width: 0; }
 .pricing fieldset:disabled { opacity: .65; }
-.pricing .price-actions { margin-top: 1rem; }
-.pricing button { cursor: pointer; }
-.pricing button:disabled { cursor: default; opacity: .5; }
-.pricing :focus-visible { outline: 2px solid #15803d; outline-offset: 2px; }
+
+/* Price desk */
+.price-page { display: grid; gap: 1rem; }
+.price-page-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .75rem 1.5rem; }
+.price-page-head p { max-width: 46rem; margin: .35rem 0 0; color: var(--hub-muted); font-size: .88rem; }
+.price-page-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem 1rem; }
+.price-page-summary { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; color: var(--hub-muted); font-size: .84rem; }
+.price-page-summary strong { color: var(--hub-ink); }
+.price-page-help { font-size: .86rem; }
+.price-page-help summary { cursor: pointer; font-weight: 700; color: var(--hub-green); }
+.price-page-help .k-steps { margin-top: .5rem; }
+.price-page-csv summary { cursor: pointer; font-weight: 700; }
+.price-page-csv[open] summary { margin-bottom: .75rem; }
+
+.price-desk { display: grid; gap: .75rem; }
+.price-desk-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem 1.25rem; }
+.price-desk-search { flex: 1 1 18rem; max-width: 26rem; }
+.price-desk-bulk { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem 1rem; padding: .6rem .8rem; border: 1px solid #c8dcc4; border-radius: 12px; background: var(--hub-wash); }
+.price-desk-bulk > strong { align-self: center; font-size: .86rem; }
+.price-desk-percent { width: 6.5rem; }
+.price-desk-table td:nth-child(3), .price-desk-table th:nth-child(3) { width: 11rem; }
+.price-desk-name { font-weight: 650; color: var(--hub-ink); text-decoration: none; }
+.price-desk-name:hover { color: var(--hub-green); text-decoration: underline; }
+.price-desk-current { font-size: .98rem; font-weight: 720; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.price-desk-current.is-struck { text-decoration: line-through; color: var(--hub-muted); }
+.price-desk-input { display: flex; align-items: center; gap: .45rem; white-space: nowrap; }
+.price-desk-input .k-input { width: 8.5rem; text-align: end; font-variant-numeric: tabular-nums; }
+.price-desk-row-actions { width: 1%; white-space: nowrap; text-align: end; }
+.price-desk-withdraw { color: #9f2d20; opacity: .75; }
+.price-desk-withdraw:hover { opacity: 1; }
+.price-desk-table tr.is-changed > td { background: #f3f9ec; }
+.price-desk-table tr.is-changed > td:first-child { box-shadow: inset 3px 0 0 var(--hub-green); }
+.price-desk-table tr.is-invalid > td { background: #fff6f5; }
+
+/* Product price panel */
+.price-panel-list { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.price-panel-row { display: grid; grid-template-columns: minmax(8rem, 1fr) auto; align-items: center; gap: .5rem 1rem; padding: .75rem .9rem; border: 1px solid var(--hub-line); border-radius: 12px; background: #fbfcfa; }
+.price-panel-store { font-weight: 700; }
+.price-panel-amount { font-size: 1.25rem; font-weight: 760; font-variant-numeric: tabular-nums; }
+.price-panel-edit { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; padding-top: .5rem; border-top: 1px dashed var(--hub-line); }
+.price-panel-edit .k-input[inputmode="decimal"] { width: 9rem; text-align: end; }
+.price-panel-history { margin-top: .75rem; }
+.price-panel-history summary { cursor: pointer; font-weight: 650; color: var(--hub-green); font-size: .86rem; }
+
+@media (max-width: 43rem) {
+  .price-desk-table td:nth-child(3), .price-desk-table th:nth-child(3) { width: auto; }
+  .price-desk-input .k-input { width: 6.5rem; }
+  .price-panel-row { grid-template-columns: minmax(0, 1fr); }
+}
+.price-desk-table td:nth-child(3) .k-muted { white-space: nowrap; }
+.price-desk-table th:nth-child(3), .price-desk-table td:nth-child(3) { min-width: 11rem; }
+.k-modal .k-badge { white-space: normal; }

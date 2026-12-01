@@ -8,7 +8,7 @@ import { getDb } from "@khidi/db";
 import { listLegalEntities, listStorefronts } from "@khidi/entities";
 import { getCanonicalContentReview, getSkuWithDetails, listProductTypes, listSkuMergeTargets, ALLOWED_LIFECYCLE_TRANSITIONS, type SkuLifecycleState } from "@khidi/products";
 import { evidenceFieldOptions, evidenceStrength, listSkuEvidence } from "@khidi/evidence";
-import { AppError } from "@khidi/shared";
+import { AppError, formatTbilisiDateTime } from "@khidi/shared";
 import { requirePageAuth } from "../../../lib/session.ts";
 import { SkuDetailActions } from "../../../components/sku-detail-actions.tsx";
 import { PhotoRequestForm } from "../../../components/photo-request-form.tsx";
@@ -28,6 +28,10 @@ import { SkuAttributionForm, SkuSplitForm } from "../../../components/sku-correc
 import { canViewPrices } from "@khidi/auth";
 import { getCorrectionPriceImpact } from "@khidi/pricing";
 import { PriceHistory } from "../../../components/price-history.tsx";
+import { ProductPricePanel } from "../../../components/product-price-panel.tsx";
+import { accountingConnections } from "@khidi/inventory/accounting-connections";
+import { canEditPrices } from "@khidi/auth";
+import { listLatestPrices } from "@khidi/pricing";
 import "../../../components/pricing.css";
 
 export const dynamic = "force-dynamic";
@@ -101,151 +105,94 @@ export default async function SkuDetailPage({
   const sourcePhotos=images.map((image)=>({id:image.id,skuId,verified:image.status==="VERIFIED",
     label:t("evidence.photo")+" · "+t(`media.slot.${image.slot}` as TranslationKey)+" · "+(image.sortOrder+1)}));
 
+  const showPrices = canViewPrices(principal);
+  const [latestPrices, staff] = showPrices ? await Promise.all([listLatestPrices(db, { skuId }), db.query.users.findMany()]) : [[], []];
+  const staffNames = new Map(staff.map((row) => [row.id, formatStaffName(row.fullName)]));
+  const priceStores = allStorefronts.map((store) => {
+    const latest = latestPrices.find((row) => row.storefrontId === store.id);
+    return { storefrontId: store.id, name: store.name, expectedPriceId: latest?.id ?? null,
+      defaultVat: entities.find((entity) => entity.id === store.sellerEntityId)?.pricesIncludeVat ?? false,
+      current: latest?.kind === "SET" ? { amount: latest.basePriceMinor!, vatIncluded: latest.vatIncluded, setAt: latest.setAt.toISOString(),
+        author: staffNames.get(latest.setBy) ?? "" } : null };
+  });
+  const connections = accountingConnections();
+  const anyAccountingConnected = entities.some((entity) => connections.has(entity.id));
+  const productName = sku.displayNameKa ?? sku.modelCode ?? sku.internalSku;
+  const identityBadge = sku.identityConfidence === "HIGH" ? "k-badge--ok" : sku.identityConfidence === "CONFLICT" ? "k-badge--danger" : sku.identityConfidence === "MEDIUM" ? "k-badge--info" : "k-badge--warn";
+  const isAdmin = principal.role === "ADMIN";
+  const navItems: [string, TranslationKey][] = [
+    ...(showPrices ? [["prices", "product.nav.prices"] as [string, TranslationKey]] : []),
+    ...(isAdmin ? [["sales", "product.nav.sales"], ["admin", "product.nav.admin"], ["photos", "product.nav.photos"], ["content", "product.nav.content"], ["evidence", "product.nav.evidence"]] as [string, TranslationKey][] : []),
+    ["details", "product.nav.details"], ["accounting", "product.nav.accounting"]
+  ];
+
   return (
-    <div className="hub-stack">
-      {canViewPrices(principal) ? <PriceHistory skuId={skuId} userId={principal.userId} storefronts={allStorefronts} /> : null}
-      <div className="hub-page-toolbar">
-        <Link href="/products" style={{ color: "#15803d", fontWeight: 600, fontSize: "0.9rem" }}>
-          ← პროდუქტების ცხრილზე დაბრუნება
-        </Link>
-        <Link
-          href={`/products/${sku.id}/label`}
-          style={{
-            padding: "0.5rem 1rem",
-            background: "#0f172a",
-            color: "#ffffff",
-            borderRadius: "8px",
-            textDecoration: "none",
-            fontWeight: 700,
-            fontSize: "0.85rem"
-          }}
-        >
-          🖨 58×40 მმ თერმული ეტიკეტის ბეჭდვა (§5.4)
-        </Link>
+    <div className="product-page">
+      <div className="product-toolbar">
+        <Link href="/products" className="k-btn k-btn--ghost">← {t("product.back")}</Link>
+        <Link href={`/products/${sku.id}/label`} className="k-btn k-btn--secondary">{t("product.print_label")}</Link>
       </div>
 
-      {/* Main Identity Card */}
-      <section className="hub-panel hub-product-identity">
+      <section className="k-card product-head">
         <div>
-          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
-            <span
-              style={{
-                fontFamily: "monospace",
-                fontWeight: 800,
-                fontSize: "1.05rem",
-                background: "#f1f5f9",
-                padding: "0.2rem 0.6rem",
-                borderRadius: "6px"
-              }}
-            >
-              {sku.internalSku}
-            </span>
-            <span
-              style={{
-                padding: "0.2rem 0.6rem",
-                borderRadius: "999px",
-                fontSize: "0.78rem",
-                fontWeight: 700,
-                background: sku.lifecycleState === "READY" ? "#dcfce7" : "#fef3c7",
-                color: sku.lifecycleState === "READY" ? "#166534" : "#92400e"
-              }}
-            >
-              {sku.lifecycleState}
-            </span>
-            <span
-              style={{
-                padding: "0.2rem 0.6rem",
-                borderRadius: "999px",
-                fontSize: "0.78rem",
-                fontWeight: 700,
-                background: "#e0f2fe",
-                color: "#0369a1"
-              }}
-            >
-              Confidence: {sku.identityConfidence}
-            </span>
+          <div className="k-actions">
+            <span className="k-badge k-mono">{sku.internalSku}</span>
+            <span className={sku.lifecycleState === "READY" ? "k-badge k-badge--ok" : "k-badge k-badge--warn"}>{t(`ui.state.${sku.lifecycleState}` as TranslationKey)}</span>
+            <span className={"k-badge " + identityBadge}>{t(`product.identity.${sku.identityConfidence}` as TranslationKey)}</span>
           </div>
-
-          <h1 style={{ margin: "0.6rem 0 0.25rem 0", fontSize: "1.45rem" }}>
-            {sku.displayNameKa ?? sku.modelCode ?? sku.internalSku}
-          </h1>
-          {sku.displayNameEn && (
-            <div style={{ color: "#475569", fontSize: "0.95rem" }}>{sku.displayNameEn}</div>
-          )}
-
-          <div
-            style={{
-              marginTop: "0.85rem",
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))",
-              gap: "0.65rem",
-              fontSize: "0.85rem"
-            }}
-          >
-            <div>
-              <strong>კატეგორია (§5.7):</strong> {category?.nameKa ?? "—"}
-            </div>
-            <div>
-              <strong>პროდუქტის ტიპი (§5.8):</strong> {productType?.nameKa ?? "—"} (
-              <code>{productType?.key ?? "NONE"}</code>)
-            </div>
-            <div>
-              <strong>ოჯახი (§5.1):</strong> {family ? `${family.code} — ${family.titleKa}` : "—"}
-            </div>
-            <div>
-              <strong>Canonical Slug ([C8]):</strong>{" "}
-              <code>{sku.canonicalSlug ?? "NULL (pre-READY)"}</code>
-            </div>
-          </div>
-
-          {sku.searchAliasesKa.length > 0 && (
-            <div style={{ marginTop: "0.65rem", fontSize: "0.8rem", color: "#475569" }}>
-              <strong>საძიებო სინონიმები (KA, §5.10):</strong> {sku.searchAliasesKa.join(", ")}
-            </div>
-          )}
+          <h1>{productName}</h1>
+          {sku.displayNameEn ? <div className="product-head-en">{sku.displayNameEn}</div> : null}
+          <dl className="product-meta">
+            <div><dt>{t("product.category")}</dt><dd>{category?.nameKa ?? "—"}</dd></div>
+            <div><dt>{t("product.type")}</dt><dd>{productType?.nameKa ?? "—"}</dd></div>
+            {family ? <div><dt>{t("product.family")}</dt><dd>{family.code} — {family.titleKa}</dd></div> : null}
+            <div><dt>{t("product.slug")}</dt><dd>{sku.canonicalSlug ? <span className="k-mono">{sku.canonicalSlug}</span> : <span className="k-muted">{t("product.slug_pending")}</span>}</dd></div>
+          </dl>
+          {sku.searchAliasesKa.length > 0 ? <p className="k-muted" style={{ marginTop: ".75rem" }}>{t("product.aliases")}: {sku.searchAliasesKa.join(", ")}</p> : null}
         </div>
-
-        {/* Inline 58x40mm Thermal Label Preview */}
-        <div
-          style={{
-            border: "1px dashed #94a3b8",
-            borderRadius: "8px",
-            padding: "0.75rem",
-            background: "#f8fafc",
-            width: "min(100%, 240px)"
-          }}
-        >
-          <div style={{ fontSize: "0.72rem", color: "#64748b", marginBottom: "0.4rem" }}>
-            თერმული ეტიკეტი ({labelSpec.widthMm}×{labelSpec.heightMm} მმ, §5.4)
+        <div className="product-label" aria-label={t("product.label_preview").replace("{width}", String(labelSpec.widthMm)).replace("{height}", String(labelSpec.heightMm))}>
+          <div className="k-muted" style={{ marginBottom: ".35rem" }}>{t("product.label_preview").replace("{width}", String(labelSpec.widthMm)).replace("{height}", String(labelSpec.heightMm))}</div>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: ".5rem" }}>
+            <div><div className="k-mono" style={{ fontWeight: 800 }}>{sku.internalSku}</div><div style={{ fontSize: ".72rem", marginTop: ".2rem" }}>{sku.displayNameKa ?? sku.modelCode}</div></div>
+            <div className="product-label-svg" style={{ width: "56px", height: "56px", flexShrink: 0 }} dangerouslySetInnerHTML={{ __html: labelSpec.qrSvg }} />
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem" }}>
-            <div>
-              <div style={{ fontFamily: "monospace", fontWeight: 800, fontSize: "0.95rem" }}>
-                {sku.internalSku}
-              </div>
-              <div style={{ fontSize: "0.72rem", marginTop: "0.2rem" }}>
-                {sku.displayNameKa ?? sku.modelCode}
-              </div>
-            </div>
-            <div
-              style={{ width: "56px", height: "56px", flexShrink: 0 }}
-              dangerouslySetInnerHTML={{ __html: labelSpec.qrSvg }}
-            />
-          </div>
-          <div
-            style={{ marginTop: "0.5rem", height: "36px" }}
-            dangerouslySetInnerHTML={{ __html: labelSpec.code128Svg }}
-          />
+          <div className="product-label-svg" style={{ marginTop: ".5rem", height: "36px" }} dangerouslySetInnerHTML={{ __html: labelSpec.code128Svg }} />
         </div>
       </section>
 
-      {/* Admin Controls ([C7, C8, C9], §4.5) */}
-      {principal.role === "ADMIN" && (
-        <section className="hub-panel">
-          <h2 style={{ margin: "0 0 1rem 0", fontSize: "1.1rem" }}>
-            ადმინისტრატორის მართვის პანელი ([C7, C8, C9], §4.5)
-          </h2>
+      <nav className="product-nav" aria-label={t("product.nav")}>
+        {navItems.map(([id, label]) => <a key={id} href={`#${id}`}>{t(label)}</a>)}
+      </nav>
+
+      {showPrices ? <ProductPricePanel skuId={skuId} productName={`${sku.internalSku} · ${productName}`} stores={priceStores}
+        canEdit={canEditPrices(principal)} admin={isAdmin} archived={sku.lifecycleState === "ARCHIVED"}
+        history={<PriceHistory skuId={skuId} userId={principal.userId} storefronts={allStorefronts} />} /> : null}
+
+      {isAdmin ? <section className="k-card" id="sales">
+        <div className="k-card-head"><h2>{t("product.sales_title")}</h2><span className="k-muted">{t("product.sales_lead")}</span></div>
+        {publicationReview.length ? <div className="k-table-wrap"><table className="k-table">
+          <thead><tr><th scope="col">{t("publishing.storefront")}</th><th scope="col">{t("content.locale")}</th>
+            <th scope="col">{t("users.status")}</th><th scope="col">{t("product.sales_missing")}</th><th scope="col" className="k-col-num">{t("product.sales_stock")}</th></tr></thead>
+          <tbody>{publicationReview.map((row) => {
+            const reasons = row.blockingReasons.filter((reason) => !(reason === "COMPONENT_NOT_READY" && !sku.isComposedBundle && row.blockingReasons.includes("SKU_NOT_READY")));
+            return <tr key={`${row.storefrontId}:${row.locale}`}>
+              <th scope="row">{row.storefrontName}</th><td>{row.locale.toUpperCase()}</td>
+              <td><div className="k-actions">
+                <span className={row.publishReady ? "k-badge k-badge--ok" : "k-badge"}>{t(row.publishReady ? "product.sales_visible" : "product.sales_hidden")}</span>
+                <span className={row.sellable ? "k-badge k-badge--ok" : "k-badge k-badge--warn"}>{t(row.sellable ? "product.sales_sellable" : "product.sales_not_sellable")}</span>
+              </div></td>
+              <td>{reasons.length ? <ul style={{ margin: 0, paddingLeft: "1.1rem", fontSize: ".84rem" }}>{reasons.map((reason) => <li key={reason}>{t(`publishing.blocker.${reason}` as TranslationKey) || reason}</li>)}</ul>
+                : <span className="k-muted">{t("product.sales_nothing_missing")}</span>}</td>
+              <td className="k-col-num"><Link href={`/inventory?storefrontId=${row.storefrontId}&skuId=${skuId}`}>{row.availableToSell}</Link></td>
+            </tr>;
+          })}</tbody>
+        </table></div> : <p className="k-muted">{t("publishing.no_storefronts")}</p>}
+      </section> : null}
+      {isAdmin ? (
+        <section className="k-card" id="admin">
+          <h2>{t("product.admin_title")}</h2>
           <SkuDetailActions
+            part="status"
             skuId={sku.id}
             lifecycleState={sku.lifecycleState}
             identityConfidence={sku.identityConfidence}
@@ -257,22 +204,17 @@ export default async function SkuDetailPage({
             storefronts={storefrontOptions}
           />
         </section>
-      )}
+      ) : null}
+      {isAdmin ? (
+        <div id="photos" className="hub-stack">
+          <AdminMediaPanel skuId={skuId} images={images} assignees={photoAssignees} />
+          <section className="hub-panel"><PhotoRequestForm skuId={skuId} assignees={photoAssignees} /></section>
+        </div>
+      ) : null}
+      <div id="content" className="hub-stack">
       {editorial && <CatalogV1Editorial item={editorial} />}
       {contentReview ? <CanonicalContentEditor skuId={skuId} review={contentReview} archived={sku.lifecycleState === "ARCHIVED"} /> : null}
-      {principal.role === "ADMIN" ? <section className="hub-panel hub-stack">
-        <h2>{t("publishing.title")}</h2>
-        {publicationReview.length ? <TableScroll><table>
-          <thead><tr><th scope="col">{t("publishing.storefront")}</th><th scope="col">{t("content.locale")}</th>
-            <th scope="col">{t("publishing.publish_ready")}</th><th scope="col">{t("publishing.sellable")}</th><th scope="col">{t("inventory.free")}</th></tr></thead>
-          <tbody>{publicationReview.map((row) => <tr key={`${row.storefrontId}:${row.locale}`}>
-            <th scope="row">{row.storefrontName}</th><td>{row.locale.toUpperCase()}</td>
-            <td>{row.publishReady ? t("publishing.eligible") : <ul>{row.publicationBlockers.map((reason) => <li key={reason}>{t(`publishing.blocker.${reason}` as TranslationKey)}</li>)}</ul>}</td>
-            <td>{row.sellable ? t("publishing.eligible") : <ul>{row.blockingReasons.map((reason) => <li key={reason}>{t(`publishing.blocker.${reason}` as TranslationKey)}</li>)}</ul>}</td>
-            <td><Link href={`/inventory?storefrontId=${row.storefrontId}&skuId=${skuId}`}>{row.availableToSell}</Link></td>
-          </tr>)}</tbody>
-        </table></TableScroll> : <p>{t("publishing.no_storefronts")}</p>}
-      </section> : null}
+      </div>
       {sku.mergedIntoSkuId ? <p><Link href={`/products/${sku.mergedIntoSkuId}`}>{t("merge.survivor_link")}</Link></p> : null}
       {sku.mergedUndeterminedFields.length?<p role="status">{t("correction.merged_unknowns")}: {sku.mergedUndeterminedFields.map((key)=>
         evidenceFieldOptions(productType).find((field)=>field.key===key)?.label??key).join(", ")}</p>:null}
@@ -299,7 +241,7 @@ export default async function SkuDetailPage({
           <Link href={`/intakes/${intake.id}/review`}>{intake.scannedAt.toLocaleString("ka-GE", { timeZone: "Asia/Tbilisi" })}</Link>
         </li>)}</ul>
       </details> : null}
-      {evidenceView ? <section className="hub-panel hub-stack">
+      {evidenceView ? <section className="hub-panel hub-stack" id="evidence">
         <h2>{t("evidence.items")}</h2>
         {sku.reverificationRequired ? <p role="status">{t("evidence.reverification")}</p> : null}
         {evidenceView.comparisons.length ? <p>{t("evidence.duplicate_warning")} {evidenceView.comparisons.map((item) => item.internalSku).join(", ")}</p> : null}
@@ -329,227 +271,71 @@ export default async function SkuDetailPage({
         <Link href="/evidence/missing">{t("evidence.missing")}</Link>
       </section> : null}
 
-      {/* Universal Units & Type Attributes */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))",
-          gap: "1.25rem"
-        }}
-      >
-        <section
-          style={{
-            background: "#ffffff",
-            border: "1px solid #e2e8f0",
-            borderRadius: "12px",
-            padding: "1.25rem"
-          }}
-        >
-          <h2 style={{ margin: "0 0 0.75rem 0", fontSize: "1.05rem" }}>
-            ნორმალიზებული ერთეულები (§5.6)
-          </h2>
-          <div style={{ display: "grid", gap: "0.45rem", fontSize: "0.85rem" }}>
-            <div>
-              სიმძლავრე (`power_kw`): <strong>{sku.powerKw ?? "—"} kW</strong>{" "}
-              {sku.unitSourceStringsJson?.power_kw
-                ? `(წყარო: "${sku.unitSourceStringsJson.power_kw}")`
-                : ""}
-            </div>
-            <div>
-              ძრავის მოცულობა (`engine_displacement_cm3`):{" "}
-              <strong>{sku.engineDisplacementCm3 ?? "—"} cm³</strong>
-            </div>
-            <div>
-              სამუშაო სიგანე (`working_width_mm`):{" "}
-              <strong>{sku.workingWidthMm ?? "—"} mm</strong>
-            </div>
-            <div>
-              სამუშაო სიღრმე (`working_depth_mm`):{" "}
-              <strong>{sku.workingDepthMm ?? "—"} mm</strong>
-            </div>
-            <div>
-              წონა (`weight_kg`): <strong>{sku.weightKg ?? "—"} kg</strong>
-            </div>
-          </div>
-        </section>
 
-        <section
-          style={{
-            background: "#ffffff",
-            border: "1px solid #e2e8f0",
-            borderRadius: "12px",
-            padding: "1.25rem"
-          }}
-        >
-          <h2 style={{ margin: "0 0 0.75rem 0", fontSize: "1.05rem" }}>
-            პროდუქტის ტიპის ატრიბუტები (`type_attributes_json`, §5.9)
-          </h2>
-          {Object.keys(sku.typeAttributesJson).length === 0 ? (
-            <div style={{ color: "#64748b", fontSize: "0.85rem" }}>ატრიბუტები ჯერ არ არის შევსებული.</div>
-          ) : (
-            <div style={{ display: "grid", gap: "0.45rem", fontSize: "0.85rem" }}>
-              {Object.entries(sku.typeAttributesJson).map(([k, entry]) => (
-                <div key={k} style={{ display: "flex", justifyContent: "space-between" }}>
-                  <code>{k}</code>
-                  <span>
-                    <strong>{String(entry.value ?? "NULL")}</strong>{" "}
-                    <span
-                      style={{
-                        fontSize: "0.72rem",
-                        padding: "0.1rem 0.4rem",
-                        borderRadius: "4px",
-                        background: entry.status === "VERIFIED" ? "#dcfce7" : "#f1f5f9",
-                        color: entry.status === "VERIFIED" ? "#166534" : "#475569"
-                      }}
-                    >
-                      {entry.status}
-                    </span>
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
+      <div className="product-grid" id="details">
+        <section className="k-card">
+          <h2>{t("product.units_title")}</h2>
+          <dl className="product-kv">
+            <div><dt>{t("product.unit.power")}</dt><dd>{sku.powerKw ?? "—"} kW{sku.unitSourceStringsJson?.power_kw ? <div className="k-muted">{t("product.unit.source").replace("{source}", String(sku.unitSourceStringsJson.power_kw))}</div> : null}</dd></div>
+            <div><dt>{t("product.unit.displacement")}</dt><dd>{sku.engineDisplacementCm3 ?? "—"} cm³</dd></div>
+            <div><dt>{t("product.unit.width")}</dt><dd>{sku.workingWidthMm ?? "—"} mm</dd></div>
+            <div><dt>{t("product.unit.depth")}</dt><dd>{sku.workingDepthMm ?? "—"} mm</dd></div>
+            <div><dt>{t("product.unit.weight")}</dt><dd>{sku.weightKg ?? "—"} kg</dd></div>
+          </dl>
         </section>
+        <section className="k-card">
+          <h2>{t("product.attributes_title")}</h2>
+          {Object.keys(sku.typeAttributesJson).length === 0 ? <p className="k-muted">{t("product.attributes_empty")}</p> : <dl className="product-kv">
+            {Object.entries(sku.typeAttributesJson).map(([key, entry]) => <div key={key}>
+              <dt>{evidenceFieldOptions(productType).find((field) => field.key === key)?.label ?? key}</dt>
+              <dd>{entry.value === null || entry.value === undefined ? <span className="k-muted">{t("product.unknown")}</span> : typeof entry.value === "boolean" ? t(entry.value ? "product.yes" : "product.no") : String(entry.value)}{" "}
+                <span className={entry.status === "VERIFIED" ? "k-badge k-badge--ok" : "k-badge"}>{t(`product.attr_status.${entry.status}` as TranslationKey)}</span></dd>
+            </div>)}
+          </dl>}
+        </section>
+        {(sku.isComposedBundle || sku.isKit) ? <section className="k-card">
+          <h2>{t(sku.isComposedBundle ? "product.bundle_title" : "product.kit_title")}</h2>
+          <ul style={{ margin: 0, paddingLeft: "1.2rem", fontSize: ".86rem" }}>
+            {sku.isComposedBundle ? bundleComponents.map((comp) => <li key={comp.componentSkuId}>
+              <Link href={`/products/${comp.componentSkuId}`} className="k-mono">{comp.componentInternalSku}</Link> — {comp.componentDisplayNameKa} × <strong>{comp.quantity}</strong>
+            </li>) : (sku.kitComponentsJson ?? []).map((item, idx) => <li key={idx}>{item.nameKa} × <strong>{item.quantity}</strong></li>)}
+          </ul>
+        </section> : null}
       </div>
 
-      {/* Composed Bundle or Factory Kit Details (§5.2) */}
-      {(sku.isComposedBundle || sku.isKit) && (
-        <section
-          style={{
-            background: "#ffffff",
-            border: "1px solid #e2e8f0",
-            borderRadius: "12px",
-            padding: "1.25rem"
-          }}
-        >
-          <h2 style={{ margin: "0 0 0.75rem 0", fontSize: "1.05rem" }}>
-            {sku.isComposedBundle
-              ? "კომპოზიტური ბანდლის კომპონენტები (`bundle_components`, §5.2)"
-              : "ქარხნული კომპლექტის შემადგენლობა (`kit_components_json`, §5.2)"}
-          </h2>
-          {sku.isComposedBundle ? (
-            <ul style={{ margin: 0, paddingLeft: "1.2rem", fontSize: "0.85rem" }}>
-              {bundleComponents.map((comp) => (
-                <li key={comp.componentSkuId}>
-                  <Link href={`/products/${comp.componentSkuId}`} style={{ color: "#15803d" }}>
-                    <code>{comp.componentInternalSku}</code>
-                  </Link>{" "}
-                  — {comp.componentDisplayNameKa} × <strong>{comp.quantity}</strong>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <ul style={{ margin: 0, paddingLeft: "1.2rem", fontSize: "0.85rem" }}>
-              {(sku.kitComponentsJson ?? []).map((item, idx) => (
-                <li key={idx}>
-                  {item.nameKa} × <strong>{item.quantity}</strong>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-
-      {/* Accounting Mappings ([C9], §5.5) & Identifiers (§5.3) & Slug History ([C7, C8]) */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))",
-          gap: "1.25rem"
-        }}
-      >
-        <section
-          style={{
-            background: "#ffffff",
-            border: "1px solid #e2e8f0",
-            borderRadius: "12px",
-            padding: "1.25rem"
-          }}
-        >
-          <h2 style={{ margin: "0 0 0.75rem 0", fontSize: "1.05rem" }}>
-            {t("accounting.title")}
-          </h2>
-          {entities.filter(entity => pendingMappings.has(entity.id)).map(entity =>
-            <p key={entity.id}>{t("accounting.pending")} · {entity.legalName}</p>)}
-          {accountingMappings.length === 0 ? (
-            <div style={{ color: "#64748b", fontSize: "0.85rem" }}>
-              {t("accounting.help")}
-            </div>
-          ) : (
-            <div style={{ display: "grid", gap: "0.5rem", fontSize: "0.84rem" }}>
-              {accountingMappings.map((m) => (
-                <div
-                  key={m.id}
-                  style={{
-                    padding: "0.6rem",
-                    borderRadius: "8px",
-                    background: m.active ? "#f0fdf4" : "#f8fafc",
-                    border: "1px solid #cbd5e1"
-                  }}
-                >
-                  <div>
-                    <strong>{m.legalEntityKey}</strong> ({m.legalEntityName}) ·{" "}
-                    <code>{m.accountingItemId}</code>{" "}
-                    <span style={{ fontSize: "0.74rem", fontWeight: 700 }}>
-                      [{m.active ? "ACTIVE" : "INACTIVE"}]
-                    </span>
-                  </div>
-                  <div style={{ marginTop: "0.2rem" }}>{m.accountingName}</div>
-                  {m.sharedAccountingItem?<p>{t("correction.shared_accounting")}</p>:null}
-                </div>
-              ))}
-            </div>
-          )}
+      <div className="product-grid" id="accounting">
+        <section className="k-card">
+          <h2>{t("accounting.title")}</h2>
+          <p className={anyAccountingConnected ? "accounting-mode is-connected" : "accounting-mode"}>
+            {t(anyAccountingConnected ? "accounting.mode_connected_note" : "accounting.none_connected")}</p>
+          {entities.filter((entity) => pendingMappings.has(entity.id)).map((entity) =>
+            <p key={entity.id} className="k-toast k-toast--error">{t("accounting.pending")} · {entity.legalName}</p>)}
+          {accountingMappings.length === 0 ? <p className="k-muted">{t("accounting.help")}</p> : <dl className="product-kv">
+            {accountingMappings.map((m) => <div key={m.id}>
+              <dt>{m.legalEntityName}{connections.has(m.legalEntityId) ? <> <span className="k-badge k-badge--info">{t("accounting.connected")}</span></> : null}</dt>
+              <dd><span className="k-mono">{m.accountingItemId}</span> <span className={m.active ? "k-badge k-badge--ok" : "k-badge"}>{t(m.active ? "product.mapping_active" : "product.mapping_inactive")}</span>
+                <div className="k-muted">{m.accountingName}</div>{m.sharedAccountingItem ? <div className="k-muted">{t("correction.shared_accounting")}</div> : null}</dd>
+            </div>)}
+          </dl>}
+          {isAdmin ? <div style={{ marginTop: ".75rem" }}><SkuDetailActions part="accounting" accountingConnected={anyAccountingConnected}
+            skuId={sku.id} lifecycleState={sku.lifecycleState} identityConfidence={sku.identityConfidence} identityKind={sku.identityKind}
+            canUseKaForReady={canUseKaForReady} nextStates={[]} canonicalSlug={sku.canonicalSlug} entities={entities} storefronts={storefrontOptions} /></div> : null}
         </section>
 
-        <section
-          style={{
-            background: "#ffffff",
-            border: "1px solid #e2e8f0",
-            borderRadius: "12px",
-            padding: "1.25rem"
-          }}
-        >
-          <h2 style={{ margin: "0 0 0.75rem 0", fontSize: "1.05rem" }}>
-            იდენტიფიკატორები და სლაგების ისტორია (§5.3, [C7, C8])
-          </h2>
-          <div style={{ display: "grid", gap: "0.4rem", fontSize: "0.83rem" }}>
-            {identifiers.map((idRow) => (
-              <div key={idRow.id} style={{ display: "flex", justifyContent: "space-between" }}>
-                <span>
-                  <strong>{idRow.identifierType}:</strong> <code>{idRow.value}</code>
-                </span>
-                <span style={{ color: idRow.hasCollision ? "#b91c1c" : "#15803d", fontWeight: 700 }}>
-                  {idRow.hasCollision ? "⚠ COLLISION" : "OK"}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          <h3 style={{ margin: "1rem 0 0.4rem 0", fontSize: "0.9rem" }}>
-            Append-Only `sku_slug_history` ([C7, C8]):
-          </h3>
-          {slugHistory.length === 0 ? (
-            <div style={{ fontSize: "0.8rem", color: "#64748b" }}>
-              სლაგი ჯერ არ შეცვლილა.
-            </div>
-          ) : (
-            <ul style={{ margin: 0, paddingLeft: "1.2rem", fontSize: "0.82rem" }}>
-              {slugHistory.map((h) => (
-                <li key={h.id}>
-                  <code>{h.oldSlug}</code> (შეიცვალა: {new Date(h.changedAt).toISOString()})
-                </li>
-              ))}
-            </ul>
-          )}
+        <section className="k-card">
+          <h2>{t("product.identifiers_title")}</h2>
+          <dl className="product-kv">
+            {identifiers.map((idRow) => <div key={idRow.id}>
+              <dt>{t(`product.idtype.${idRow.identifierType}` as TranslationKey) || idRow.identifierType}</dt>
+              <dd><span className="k-mono">{idRow.value}</span> <span className={idRow.hasCollision ? "k-badge k-badge--danger" : "k-badge k-badge--ok"}>{t(idRow.hasCollision ? "product.identifier_collision" : "product.identifier_ok")}</span></dd>
+            </div>)}
+          </dl>
+          <h3 style={{ marginTop: "1rem" }}>{t("product.slug_history")}</h3>
+          {slugHistory.length === 0 ? <p className="k-muted">{t("product.slug_history_empty")}</p> : <ul style={{ margin: 0, paddingLeft: "1.2rem", fontSize: ".84rem" }}>
+            {slugHistory.map((h) => <li key={h.id}><span className="k-mono">{h.oldSlug}</span> <span className="k-muted">{t("product.slug_changed_at").replace("{date}", formatTbilisiDateTime(new Date(h.changedAt)))}</span></li>)}
+          </ul>}
         </section>
       </div>
-      {principal.role === "ADMIN" ? (
-        <>
-          <AdminMediaPanel skuId={skuId} images={images} assignees={photoAssignees} />
-          <section className="hub-panel"><PhotoRequestForm skuId={skuId} assignees={photoAssignees} /></section>
-        </>
-      ) : null}
     </div>
   );
 }

@@ -54,7 +54,7 @@ export default async function SkuThermalLabelPage({
           <strong>
             {labelSpec.widthMm} × {labelSpec.heightMm} მმ
           </strong>{" "}
-          (QR + Code128, §5.4)
+          (QR + Code128)
         </div>
 
         {/* 58mm x 40mm Label Box */}

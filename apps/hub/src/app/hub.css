@@ -83,7 +83,7 @@ button:disabled { cursor: default; }
 .hub-account button:hover { background: #204a3d; color: #fff; }
 .hub-sidebar :focus-visible { outline-color: var(--hub-lime); }
 
-.hub-content { width: 100%; max-width: 112rem; min-width: 0; padding: var(--hub-space); margin-inline: auto; overflow-wrap: anywhere; }
+.hub-content { width: 100%; max-width: 112rem; min-width: 0; padding: var(--hub-space); margin-inline: auto; overflow-wrap: break-word; }
 .hub-content > *, .hub-content section, .hub-content form, .hub-content form > * { min-width: 0; }
 .hub-content :is(h1, h2, h3) { color: inherit; line-height: 1.28; text-wrap: pretty; }
 .hub-content h1 { font-size: clamp(1.45rem, 2.5vw, 2.25rem); font-weight: 760; margin: 0; }
@@ -141,7 +141,7 @@ button:disabled { cursor: default; }
 .hub-content :is(.hub-panel, .inventory-workspace, .pricing) label:has(> input:is([type="checkbox"], [type="radio"])) input { margin-block: 0; }
 
 .hub-content :is(.hub-panel, .scanning-panel, .inventory-workspace, .pricing, .office-login, .account-security)
-  :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea):not(dialog *) {
+  :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea):not(dialog *, .k-input, .k-select) {
   max-width: 100%;
   min-height: 42px;
   padding: .5rem .7rem;
@@ -154,7 +154,7 @@ button:disabled { cursor: default; }
 .hub-content :is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--hub-green); flex: none; }
 .hub-content :is(.hub-panel, .scanning-panel, .inventory-workspace, .pricing, .office-login, .account-security) textarea { resize: vertical; }
 .hub-content :is(.hub-panel, .scanning-panel, .inventory-workspace, .pricing)
-  button:not([class*="camera-"], [class*="auth-"]):not(dialog *) {
+  button:not([class*="camera-"], [class*="auth-"], .k-btn):not(dialog *) {
   min-height: 42px;
   padding: .45rem .8rem;
   border: 1px solid var(--hub-field-line);
@@ -164,12 +164,12 @@ button:disabled { cursor: default; }
   font-weight: 650;
 }
 .hub-content :is(.hub-panel, .scanning-panel, .inventory-workspace, .pricing)
-  form button:not([type="button"], [type="reset"], [class*="camera-"], [class*="auth-"]):not(dialog *) {
+  form button:not([type="button"], [type="reset"], [class*="camera-"], [class*="auth-"], .k-btn):not(dialog *) {
   border-color: var(--hub-green);
   background: var(--hub-green);
   color: #fff;
 }
-.hub-content :is(.hub-panel, .scanning-panel, .inventory-workspace, .pricing) button:not([class*="camera-"], [class*="auth-"]):not(dialog *):hover:not(:disabled) { filter: brightness(.93); }
+.hub-content :is(.hub-panel, .scanning-panel, .inventory-workspace, .pricing) button:not([class*="camera-"], [class*="auth-"], .k-btn):not(dialog *):hover:not(:disabled) { filter: brightness(.93); }
 .hub-content :is(.hub-panel, .scanning-panel, .inventory-workspace, .pricing) button:disabled { opacity: .55; }
 .hub-content :is(details.hub-panel, .hub-panel details, .inventory-workspace details, .pricing details) > summary { padding-block: .45rem; cursor: pointer; font-weight: 700; }
 .hub-content :is(details.hub-panel, .hub-panel details, .inventory-workspace details, .pricing details) > summary::marker { color: var(--hub-green); }
@@ -195,7 +195,7 @@ button:disabled { cursor: default; }
   white-space: normal;
 }
 .hub-content .hub-table-scroll th { background: #edf3ec; color: #385548; font-weight: 730; }
-.hub-content .hub-table-scroll th { overflow-wrap: anywhere; }
+.hub-content .hub-table-scroll th { overflow-wrap: normal; word-break: keep-all; hyphens: none; }
 .hub-content .hub-table-scroll tr:last-child td { border-bottom: 0; }
 .hub-content .hub-table-scroll tbody tr:nth-child(even) { background: #f8faf7; }
 .hub-content .hub-table-scroll tbody tr:hover { background: #f0f6ed; }
@@ -334,10 +334,10 @@ button:disabled { cursor: default; }
 
 @media (max-width: 43rem) {
   .hub-content :is(.hub-panel, .scanning-panel, .inventory-workspace, .pricing, .office-login)
-    :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea):not(dialog *) { font-size: max(1rem, 16px); min-height: 44px; }
+    :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea):not(dialog *, .k-input, .k-select) { font-size: max(1rem, 16px); min-height: 44px; }
   .hub-content .hub-table-scroll > table:has(th:nth-child(5)) { min-width: 34rem; }
   .hub-content :is(.hub-panel, .scanning-panel, .inventory-workspace, .pricing)
-    button:not([class*="camera-"], [class*="auth-"]):not(dialog *) { min-height: 44px; }
+    button:not([class*="camera-"], [class*="auth-"], .k-btn):not(dialog *) { min-height: 44px; }
   .hub-content .warehouse-scanner :is(button, input):not([class*="camera-"]) { min-height: 52px; }
   .hub-login-stage { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .hub-login-brand { min-height: 10.5rem; }

@@ -38,32 +38,6 @@ export default async function SettingsPage() {
         </div>
       </section>
 
-      <section className="hub-panel">
-        <h2 style={{ margin: "0 0 0.75rem 0", fontSize: "1.15rem" }}>
-          უსაფრთხოება და Concealment კონფიგურაცია (§4.3, §16.3, ADR-002, ADR-003)
-        </h2>
-        <ul style={{ margin: 0, paddingLeft: "1.25rem", lineHeight: 1.7, color: "#334155" }}>
-          <li>
-            <strong>X-Robots-Tag:</strong> <code>noindex, nofollow, noarchive, nosnippet</code>
-          </li>
-          <li>
-            <strong>Access Gateway &amp; PWA:</strong> Manifest ჩართულია{" "}
-            <code>crossorigin=&quot;use-credentials&quot;</code> ატრიბუტით, iOS{" "}
-            <code>apple-touch-icon.png</code> (180x180) და განცალკევებული <code>any</code> /{" "}
-            <code>maskable</code> PNG იკონებით ([C6]).
-          </li>
-          <li>
-            <strong>DB Append-Only Immutability:</strong> <code>hub_app</code> როლს ჩამორთმეული აქვს{" "}
-            <code>UPDATE</code> და <code>DELETE</code> უფლებები <code>audit_logs</code> და{" "}
-            <code>outbox_events</code> ცხრილებზე ([C7]).
-          </li>
-          <li>
-            <strong>TOTP &amp; Sessions:</strong> <code>totp_secret_encrypted</code> ინახება{" "}
-            <code>AES-256-GCM</code> შიფრაციით; სესიები ინახება SHA-256 ჰეშით <code>sessions</code>{" "}
-            ცხრილში; Service Worker ქეშავს მხოლოდ სტატიკურ ფაილებს და სუფთავდება გასვლისას (ADR-003).
-          </li>
-        </ul>
-      </section>
     </div>
   );
 }

@@ -13,6 +13,5 @@ export function WorkspaceBar({ items }: { items: NavItem[] }) {
     <nav aria-label={t("ui.navigation")}><Link href="/"><HubIcon name="overview" /><span>{t("ui.back_overview")}</span></Link>
       {pathname !== "/" ? <><HubIcon name="chevron" /><span>{label}</span></> : null}
     </nav>
-    <span className="hub-private-label"><HubIcon name="security" />{t("scanner.protected")}</span>
   </div>;
 }

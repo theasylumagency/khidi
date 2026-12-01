@@ -5,9 +5,9 @@ import { BridgeScene } from "./bridge-scene.tsx";
 
 const shortcuts = ["products", "inventory", "prices", "tasks", "fulfillment", "reports"] as const;
 
-export function WorkspaceOverview({ navigation, name, date, entities, storefronts, users, mode, admin }: {
+export function WorkspaceOverview({ navigation, name, date, entities, storefronts, users, mode, admin, attention = [] }: {
   navigation: NavItem[]; name: string; date: string; entities: number; storefronts: number;
-  users: number; mode: string | undefined; admin: boolean;
+  users: number; mode: string | undefined; admin: boolean; attention?: { text: string; href: string }[];
 }) {
   const catalog = navigation.find(item => item.key === "products");
   const tasks = navigation.find(item => item.key === "tasks");
@@ -22,7 +22,13 @@ export function WorkspaceOverview({ navigation, name, date, entities, storefront
       <div><p className="hub-eyebrow">{t("ui.workspace")}</p><h1>{t("ui.greeting").replace("{name}", () => name)}</h1></div>
       <p className="hub-date"><HubIcon name="calendar" /><span>{date}</span></p>
     </header>
-    <section className="hub-hero" aria-labelledby="hub-overview">
+    <section className="k-card today" aria-labelledby="today-title">
+      <div className="k-card-head"><h2 id="today-title">{t("today.title")}</h2><span className="k-muted">{t("today.lead")}</span></div>
+      {attention.length ? <ul className="today-list">{attention.map((item) => <li key={item.href + item.text}>
+        <Link href={item.href}><span>{item.text}</span><span className="today-open">{t("today.open")} →</span></Link>
+      </li>)}</ul> : <p className="k-muted" style={{ margin: 0 }}>{t("today.all_clear")}</p>}
+    </section>
+    <section className="hub-hero hub-hero--compact" aria-labelledby="hub-overview">
       <BridgeScene />
       <div className="hub-hero-content">
         <p className="hub-hero-label"><span />{t("ui.connected_workspace")}</p>
@@ -64,6 +70,6 @@ export function WorkspaceOverview({ navigation, name, date, entities, storefront
       <summary>{t("settings.operating_model_title")}</summary>
       <ul>{[1, 2, 3].map(rule => <li key={rule}>{t(`settings.operating_model_rule${rule}` as TranslationKey)}</li>)}</ul>
     </details>
-    <footer className="hub-workspace-footer"><span>{t("ui.brand")}<span aria-hidden="true"> / </span>{t("ui.workspace")}</span><span><HubIcon name="security" />{t("scanner.protected")}</span></footer>
+    <footer className="hub-workspace-footer"><span>{t("ui.brand")}<span aria-hidden="true"> / </span>{t("ui.workspace")}</span></footer>
   </div>;
 }
