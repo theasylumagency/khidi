@@ -28,7 +28,7 @@ export function PasskeyRegistration({ needsTotp, locked, offered = false, onBusy
       setStatus(t("passkey.added")); onRegistered();
     } catch (error) {
       const code = classifyPasskeyError(error);
-      if (code === "RECENT_AUTH_REQUIRED") { setReauth(true); setStatus(passkeyErrorMessage(error)); }
+      if (code === "RECENT_AUTH_REQUIRED") { setReauth(true); }
       else if (code === "CANCELLED") setStatus(passkeyErrorMessage(error));
       else setIssue(code);
     } finally { attempt.current = null; onBusyChange(false); setPhase(null); }
@@ -47,12 +47,12 @@ export function PasskeyRegistration({ needsTotp, locked, offered = false, onBusy
     {offered ? <h1>{title}</h1> : <h2>{title}</h2>}<p>{t("passkey.device_choice")}</p>
     {needsTotp ? <p><a href="#totp-settings">{t("passkey.enable_totp_first")}</a></p> : null}
     <form className="auth-welcome-actions" onSubmit={(event) => { event.preventDefault(); void register(); }} aria-busy={phase !== null || leaving}>
-      <button ref={addButton} className="auth-primary" type="submit" disabled={!!phase || locked || needsTotp || reauth || leaving}>{t("passkey.add")}</button>
+      <button ref={addButton} className="auth-primary" type="submit" disabled={!!phase || locked || needsTotp || leaving}>{t("passkey.add")}</button>
       {phase && phase !== "verify" ? <button className="auth-secondary" type="button" onClick={() => attempt.current?.abort()}>{t("auth.cancel")}</button> : null}
     </form>
     {offered && !phase ? <button className="auth-secondary auth-later" type="button" disabled={leaving} onClick={() => void deferOffer()}>{t(leaving ? "auth.checking" : "passkey.later")}</button> : null}
     <p role="status" className="security-action-status">{phase ? t(phase === "prompt" ? "passkey.prompt" : "auth.checking") : status}</p>
-    {reauth ? <StrongReauthentication onSuccess={() => { setReauth(false); setStatus(t("passkey.reauth_done")); }} /> : null}
+    {reauth ? <StrongReauthentication sharedDevice={false} returnFocus={addButton} onCancel={() => setReauth(false)} onSuccess={() => { setReauth(false); setStatus(t("passkey.reauth_done")); }} /> : null}
     {issue ? <AuthDialog title={t("passkey.add_failed")} description={passkeyErrorMessage(new SecurityActionError(issue))} returnFocus={addButton} onClose={() => setIssue(null)}>
       {showHelp ? <p id={helpId}>{t(platform === "android" ? "passkey.help_android" : platform === "ios" ? "passkey.help_ios" : "passkey.help_other")}</p> : null}
       <div className="auth-dialog-actions">

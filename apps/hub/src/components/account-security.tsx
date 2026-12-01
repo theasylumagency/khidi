@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t, type TranslationKey } from "@khidi/i18n";
 import { OfficePasswordField } from "./office-password-field.tsx";
 import { OfficeLoginForm } from "./office-login-form.tsx";
@@ -27,6 +27,8 @@ const date = (value: string | null) => value ? dateFormatter.format(new Date(val
 
 export function AccountSecurity({ email, sessionId, offer }: { email: string; sessionId: string; offer: boolean }) {
   const [state, setState] = useState<State | null>(null), [busy, setBusy] = useState<string | null>(null), [registering, setRegistering] = useState(false);
+  const trigger = useRef<HTMLElement | null>(null);
+  const totpSettings = useRef<HTMLElement>(null);
   const [loadError, setLoadError] = useState(false);
   const [notice, setNotice] = useState<{ place: string; message: string; reauth?: boolean } | null>(null);
   const [password, setPassword] = useState(""), [newPassword, setNewPassword] = useState(""), [repeat, setRepeat] = useState("");
@@ -39,7 +41,8 @@ export function AccountSecurity({ email, sessionId, offer }: { email: string; se
     setLoadError(false);
   }
   useEffect(() => { void refresh().catch(() => setLoadError(true)); }, []);
-  async function perform(place: string, action: () => Promise<void>) {
+  async function perform(place: string, submitter: HTMLElement | null, action: () => Promise<void>) {
+    trigger.current = submitter;
     setBusy(place); setNotice(null);
     try { await action(); }
     catch (error) {
@@ -48,8 +51,7 @@ export function AccountSecurity({ email, sessionId, offer }: { email: string; se
     } finally { setBusy(null); }
   }
   function feedback(place: string) {
-    return <><p className="security-action-status" role="status">{busy === place ? t("auth.checking") : notice?.place === place ? notice.message : ""}</p>
-      {notice?.place === place && notice.reauth ? <StrongReauthentication sharedDevice={state?.sharedDevice} onSuccess={() => setNotice({ place, message: t("passkey.reauth_done") })} /> : null}</>;
+    return <p className="security-action-status" role="status">{busy === place ? t("auth.checking") : notice?.place === place ? notice.message : ""}</p>;
   }
   const disabled = !!busy || registering;
   if (enrollment) return <OfficeLoginForm initialEnrollment={enrollment} beforeLogin={async () => {}}
@@ -70,7 +72,7 @@ export function AccountSecurity({ email, sessionId, offer }: { email: string; se
         <label className="quick-name-choice">
           <input type="checkbox" checked={state.rememberName} disabled={disabled} onChange={(event) => {
             const enabled = event.target.checked;
-            void perform("remember-name", async () => {
+            void perform("remember-name", event.currentTarget, async () => {
               await securityRequest("remember-name", { enabled });
               setState((current) => current ? { ...current, rememberName: enabled } : current);
               setNotice({ place: "remember-name", message: t("passkey.name_preference_saved") });
@@ -102,7 +104,7 @@ export function AccountSecurity({ email, sessionId, offer }: { email: string; se
                 event.preventDefault();
                 const displayName = active.displayName.trim();
                 if (disabled || !displayName) return;
-                void perform(key.id, async () => {
+                void perform(key.id, (event.nativeEvent as SubmitEvent).submitter, async () => {
                   await securityRequest("rename", { id: key.id, displayName });
                   await refresh(); setKeyAction(null); setNotice({ place: key.id, message: t("passkey.renamed") });
                 });
@@ -116,7 +118,7 @@ export function AccountSecurity({ email, sessionId, offer }: { email: string; se
               </form> : null}
               {active?.action === "revoke" ? <div role="group" aria-label={t("passkey.revoke")}><p>{t("passkey.revoke_warning")}</p>
                 <div className="security-actions">
-                  <button className="auth-primary" type="button" disabled={disabled} onClick={() => void perform(key.id, async () => {
+                  <button className="auth-primary" type="button" disabled={disabled} onClick={event => void perform(key.id, event.currentTarget, async () => {
                     const result = await securityRequest("revoke", { id: key.id });
                     if (result.currentSessionRevoked) { await leaveSession(sessionId, false); return; }
                     await refresh(); setKeyAction(null); setNotice({ place: "keys", message: t("passkey.revoked") });
@@ -130,10 +132,10 @@ export function AccountSecurity({ email, sessionId, offer }: { email: string; se
           {feedback("keys")}
         </>}
       </section>
-      <section className="office-login" id="totp-settings">
+      <section ref={totpSettings} className="office-login" id="totp-settings">
         <h2>{t("passkey.totp_settings")}</h2><p>{t(state.totpEnabled ? "passkey.totp_enabled" : "passkey.enable_totp_first")}</p>
         <form onSubmit={(event) => { event.preventDefault(); if (!state.canStartTotp && !confirmTotp) { setConfirmTotp(true); return; }
-          void perform("totp", async () => {
+          void perform("totp", (event.nativeEvent as SubmitEvent).submitter, async () => {
             const result = await securityRequest(state.canStartTotp ? "totp-start" : "totp-replace", { password });
             window.dispatchEvent(new Event(SESSION_ENROLLMENT_EVENT));
             setEnrollment({ email, password, enrollment: result.enrollment }); setPassword("");
@@ -146,7 +148,7 @@ export function AccountSecurity({ email, sessionId, offer }: { email: string; se
       </section>
       <section className="office-login"><h2>{t("passkey.password_settings")}</h2>
         <form onSubmit={(event) => { event.preventDefault(); if (newPassword !== repeat) { setNotice({ place: "password", message: t("passkey.password_mismatch") }); return; }
-          void perform("password", async () => { await securityRequest("change-password", { password: newPassword }); setNewPassword(""); setRepeat(""); setNotice({ place: "password", message: t("passkey.password_changed") }); }); }}>
+          void perform("password", (event.nativeEvent as SubmitEvent).submitter, async () => { await securityRequest("change-password", { password: newPassword }); setNewPassword(""); setRepeat(""); setNotice({ place: "password", message: t("passkey.password_changed") }); }); }}>
           <label>{t("passkey.new_password")}<input type="password" autoComplete="new-password" required minLength={12} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /></label>
           <label>{t("passkey.repeat_password")}<input type="password" autoComplete="new-password" required minLength={12} value={repeat} onChange={(event) => setRepeat(event.target.value)} /></label>
           <button disabled={disabled} type="submit">{t("passkey.change_password")}</button>
@@ -154,6 +156,16 @@ export function AccountSecurity({ email, sessionId, offer }: { email: string; se
         {feedback("password")}
       </section>
     </>}
+    {notice?.reauth && state && <StrongReauthentication sharedDevice={state.sharedDevice} returnFocus={trigger}
+      onChooseTotpSetup={state.canStartTotp && !state.keys.length ? () => {
+        const field = totpSettings.current?.querySelector<HTMLInputElement>("input[name=password]");
+        if (field) {
+          trigger.current = field;
+          field.scrollIntoView({ block: "center" });
+        }
+        setNotice(null);
+      } : undefined}
+      onCancel={() => setNotice(null)} onSuccess={() => setNotice({ place: notice.place, message: t("passkey.reauth_done") })} />}
     <a href="/">{t("auth.continue")}</a>
   </div>;
 }

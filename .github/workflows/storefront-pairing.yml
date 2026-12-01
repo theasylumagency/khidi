@@ -5,6 +5,7 @@ on:
     paths:
       - 'packages/publishing/src/showcase*'
       - 'apps/hub/src/lib/storefront-api*'
+      - '**/*reauthentication*'
       - '**/*pairing*'
       - '**/pairing/**'
       - 'apps/hub/src/app/storefronts/**'

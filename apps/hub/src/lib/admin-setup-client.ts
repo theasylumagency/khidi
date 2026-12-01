@@ -5,7 +5,7 @@ export function adminSetupSender(endpoint:string) {
  return async(input:unknown)=>{
   const body=JSON.stringify(input);if(pending?.body!==body)pending={body,key:createUuidV7()};
   const response=await fetch(endpoint,{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"error",headers:{"Content-Type":"application/json","Idempotency-Key":pending!.key},body});
-  const result=await response.json() as {error?:string};if(response.ok)pending=undefined;
+  const result=await response.json() as {error?:string;code?:string};if(response.ok)pending=undefined;
   return {response,body:result};
  };
 }

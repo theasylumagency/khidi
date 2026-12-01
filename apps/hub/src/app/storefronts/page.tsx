@@ -5,18 +5,20 @@ import { listStorefronts } from "@khidi/entities";
 import { listPendingPairings } from "@khidi/auth";
 import { StorefrontPairing } from "../../components/storefront-pairing.tsx";
 import "../../components/pricing.css";
-import { requirePageAuth } from "../../lib/session.ts";
+import { isSharedWarehouseBrowser, requirePageAuth } from "../../lib/session.ts";
 
 export const dynamic = "force-dynamic";
 
 export default async function StorefrontsPage() {
   const admin = await requirePageAuth({ allowedRoles: ["ADMIN"] });
   const db = getDb();
-  const [storefronts, pending] = await Promise.all([listStorefronts(db), listPendingPairings(db, admin)]);
+  const [storefronts, pending, sharedDevice] = await Promise.all([
+    listStorefronts(db), listPendingPairings(db, admin), isSharedWarehouseBrowser()
+  ]);
 
   return (
     <div className="hub-stack">
-      <StorefrontPairing stores={storefronts.filter(s => s.active).map(({ id, name, domain }) => ({ id, name, domain }))} pending={pending} />
+      <StorefrontPairing stores={storefronts.filter(s => s.active).map(({ id, name, domain }) => ({ id, name, domain }))} pending={pending} sharedDevice={sharedDevice} />
       <section className="hub-panel">
         <h1>{t("ui.storefronts")}</h1>
         <p style={{ margin: "0 0 1.25rem 0", color: "#475569", fontSize: "0.9rem" }}>

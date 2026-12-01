@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { StrongReauthentication } from "./strong-reauthentication.tsx";
 import { t } from "@khidi/i18n";
 
-export function RegisterDeviceButton({ sharedDevice = false }: { sharedDevice?: boolean }) {
+export function RegisterDeviceButton({ sharedDevice }: { sharedDevice: boolean }) {
+  const trigger = useRef<HTMLButtonElement>(null);
   const [deviceName, setDeviceName] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -26,7 +27,7 @@ export function RegisterDeviceButton({ sharedDevice = false }: { sharedDevice?: 
       });
       const data = (await res.json()) as { ok?: boolean; deviceName?: string; message?: string; error?: string };
       if (!res.ok || !data.ok) {
-        if (data.error === "RECENT_AUTH_REQUIRED") setReauth(true);
+        if (res.status === 428 && data.error === "RECENT_AUTH_REQUIRED") { setReauth(true); return; }
         setStatusMsg(`შეცდომა: ${data.message ?? "რეგისტრაცია ვერ მოხერხდა"}`);
         return;
       }
@@ -54,6 +55,7 @@ export function RegisterDeviceButton({ sharedDevice = false }: { sharedDevice?: 
         placeholder="მაგ: საწყობის ტელეფონი #2"
       />
       <button
+        ref={trigger}
         type="submit"
         disabled={loading}
       >
@@ -62,6 +64,6 @@ export function RegisterDeviceButton({ sharedDevice = false }: { sharedDevice?: 
       {statusMsg && (
         <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "#166534" }}>{statusMsg}</span>
       )}
-    </form>{reauth ? <StrongReauthentication sharedDevice={sharedDevice} onSuccess={() => { setReauth(false); setStatusMsg(t("passkey.reauth_done")); }} /> : null}</div>
+    </form>{reauth ? <StrongReauthentication sharedDevice={sharedDevice} returnFocus={trigger} onCancel={() => setReauth(false)} onSuccess={() => { setReauth(false); setStatusMsg(t("passkey.reauth_done")); }} /> : null}</div>
   );
 }
