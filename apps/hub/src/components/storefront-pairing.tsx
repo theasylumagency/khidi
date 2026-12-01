@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { t } from "@khidi/i18n";
 import { createUuidV7 } from "@khidi/shared/uuid";
 import type { listPendingPairings } from "@khidi/auth";
-import { AuthDialog } from "./auth-dialog.tsx";
 import { StrongReauthentication } from "./strong-reauthentication.tsx";
 
 type Application = Awaited<ReturnType<typeof listPendingPairings>>[number];
@@ -62,14 +61,11 @@ export function StorefrontPairing({ stores, pending, sharedDevice }: {
     </form>
     {code && <p>{t("pairing.code")} <strong><code>{code}</code></strong></p>}
     <p role="status">{message}</p>
-    {needsReauth && <AuthDialog title={t("ui.storefronts")} description={t("pairing.reauth")}
-      returnFocus={trigger} onClose={() => setNeedsReauth(false)}>
-      <StrongReauthentication sharedDevice={sharedDevice} onSuccess={() => {
+    {needsReauth && <StrongReauthentication sharedDevice={sharedDevice} returnFocus={trigger}
+      onCancel={() => setNeedsReauth(false)} onSuccess={() => {
         setNeedsReauth(false);
         setMessage(t("passkey.reauth_done"));
-      }} />
-      <button type="button" onClick={() => setNeedsReauth(false)}>{t("auth.cancel")}</button>
-    </AuthDialog>}
+      }} />}
     <h2>{t("pairing.pending")}</h2>
     <button type="button" onClick={() => router.refresh()}>{t("pairing.refresh")}</button>
     {!pending.length && <p>{t("pairing.empty")}</p>}
