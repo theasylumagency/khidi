@@ -3,6 +3,7 @@ import type { DbExecutor } from "@khidi/db";
 import { findConfidentialPhrase, getCanonicalConfidentialTerms, isPublicCanonicalText } from "@khidi/products";
 import type { CatalogMetadata, LegacyCatalogProduct, ReviewedFields } from "@khidi/products/catalog-v1";
 import { AppError } from "@khidi/shared";
+import { getMediaStorage, type MediaStorage } from "@khidi/media";
 
 type Baseline = Omit<LegacyCatalogProduct, "media" | "specs"> & {
   price: { base: number | null };
@@ -46,23 +47,43 @@ function projectEditorialLinks(values: string[]) {
   return result;
 }
 
+type Preview = { sha256: string; key: string; version: string | null; origin: string };
+type ReviewedPhoto = { file: string; role: "main" | "gallery"; position: number; status?: "editorial_illustration" | "editorial_ai_edit" };
+const photoDigest = /^[a-f0-9]{64}$/;
+const maximumPhotoBytes = 4 * 1024 * 1024;
+
 function projectEditorialMedia(b: Baseline, selected: string[] | undefined, assets: Record<string, string>,
-  publicText: (value: string) => boolean) {
+  publicText: (value: string) => boolean, previews: Record<string, Preview>): {
+    media: ReviewedPhoto[]; photo_selection_pending: boolean; reviewed_gallery?: ReviewedPhoto[]
+  } {
   const original = b.media.filter(m => /^originals\/[a-f0-9]{16}_[^/\\?#%\u0000-\u001f]+\.(?:jpe?g|png|webp|avif)$/iu.test(m.file)
     && publicText(m.file));
   const safe = original.map(({file,role,position}) => ({file,role,position}));
   if (selected === undefined) return { media: safe, photo_selection_pending: false };
   const byAsset = new Map(original.map(m => [m.asset_key ?? m.file.slice("originals/".length, "originals/".length + 16), m]));
   const chosen = selected.map(id => byAsset.get(assets[id] ?? ""));
-  // A selected new/edited asset is not yet in the store's read-only originals volume.
-  // Never substitute an arbitrary image or promote a secondary image while waiting.
-  if (chosen.some(m => !m)) return { media: safe, photo_selection_pending: true };
+  // Existing local originals keep their quality. When any selected asset is new,
+  // offer the entire gallery as verified metadata-free review previews. Old receivers
+  // retain the baseline; new receivers switch only after every file is present.
+  if (chosen.some(m => !m)) {
+    const complete = selected.map(id => previews[id]);
+    if (complete.some(p => !p || !photoDigest.test(p.sha256))) {
+      return { media: safe, photo_selection_pending: true };
+    }
+    const reviewed_gallery: ReviewedPhoto[] = complete.map((p, index) => ({
+      file: "reviewed/" + p!.sha256 + ".webp",
+      role: index === 0 ? "main" : "gallery", position: index + 1,
+      ...(p!.origin === "COMPOSITION" ? { status: "editorial_illustration" as const }
+        : p!.origin === "AI_EDIT" ? { status: "editorial_ai_edit" as const } : {})
+    }));
+    return { media: safe, photo_selection_pending: true, reviewed_gallery };
+  }
   return { media: chosen.map((m, index) => ({ file: m!.file,
     role: index === 0 ? "main" as const : "gallery" as const, position: index + 1 })), photo_selection_pending: false };
 }
 
 export function projectShowcaseProduct(b: Baseline, reviewed: ReviewedFields, privateTerms: string[], available: number | null = null,
-  basePrice: number | null = b.price.base, photoAssets: Record<string, string> = {}) {
+  basePrice: number | null = b.price.base, photoAssets: Record<string, string> = {}, previews: Record<string, Preview> = {}) {
   const publicText = (value: string) => !/https?:\/\/|khidi:\/\/|agro[\s._-]*trade|აგრო[\s._-]*თრეიდ/iu.test(value)
     && !findConfidentialPhrase(value, privateTerms);
   const editorialText = (value: string) => publicText(value) && isPublicCanonicalText(value)
@@ -71,7 +92,7 @@ export function projectShowcaseProduct(b: Baseline, reviewed: ReviewedFields, pr
   const description = reviewed.description?.join("\n") ?? b.description;
   if (!publicText(b.slug) || !publicText(b.name)) return null;
   const factsReviewed = reviewed.facts !== undefined;
-  const gallery = projectEditorialMedia(b, reviewed.photos, photoAssets, publicText);
+  const gallery = projectEditorialMedia(b, reviewed.photos, photoAssets, publicText, previews);
   return {
     id: b.id, legacy_wp_id: b.legacy_wp_id, slug: b.slug, visible: true,
     name: publicText(name) ? name : b.name,
@@ -100,13 +121,14 @@ export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externa
   const rows = await tx.execute<{ baseline: Baseline; approved_fields: ReviewedFields; eligible: boolean;
     sku_id: string; allocation_id: string | null; pool_id: string | null; available: number | null; changed_at: string;
     price_id: string | null; price_kind: "SET" | "WITHDRAWN" | null; price_minor: number | null;
-    price_currency: string | null; price_vat: boolean | null; photo_asset_keys: Record<string, string> }>(sql`
+    price_currency: string | null; price_vat: boolean | null; photo_asset_keys: Record<string, string>; photo_previews: Record<string, Preview> }>(sql`
     SELECT v.baseline, v.approved_fields, v.sku_id, a.id AS allocation_id, pool.id AS pool_id,
       CASE WHEN NOT s.is_composed_bundle AND s.identity_confidence <> 'CONFLICT' THEN ab.available_to_sell END AS available,
       GREATEST(s.updated_at, v.reviewed_at, ab.updated_at, price.set_at) AS changed_at,
       price.id AS price_id, price.kind AS price_kind, price.base_price_minor AS price_minor,
       price.currency AS price_currency, price.vat_included AS price_vat,
       COALESCE(review_photos.asset_keys, '{}'::jsonb) AS photo_asset_keys,
+      COALESCE(review_photos.previews, '{}'::jsonb) AS photo_previews,
       s.lifecycle_state <> 'ARCHIVED' AND v.baseline->'visible' = 'true'::jsonb
       AND (f.response->>'assortment') IS DISTINCT FROM 'DISCONTINUED' AS eligible
     FROM catalog_v1_editorial v JOIN skus s ON s.id = v.sku_id
@@ -121,11 +143,16 @@ export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externa
       ORDER BY set_at DESC, id DESC LIMIT 1
     ) price ON true
     LEFT JOIN LATERAL (
-      SELECT jsonb_object_agg(ph.id::text, ph.asset_key) AS asset_keys
+      SELECT jsonb_object_agg(ph.id::text, ph.asset_key) FILTER (
+        WHERE ph.source_url NOT LIKE 'review:%' AND ph.asset_key ~ '^[a-f0-9]{16}$'
+      ) AS asset_keys,
+      jsonb_object_agg(ph.id::text, jsonb_build_object('sha256', trim(ph.preview_sha256),
+        'key', ph.preview_key, 'version', ph.preview_version, 'origin', COALESCE(ph.audit->>'origin',''))) AS previews
       FROM catalog_review_photo_links link
       JOIN catalog_review_photos ph ON ph.id=link.photo_id AND ph.batch_id=link.batch_id
-      WHERE link.product_id=v.review_id AND ph.source_url NOT LIKE 'review:%'
-        AND ph.asset_key ~ '^[a-f0-9]{16}$'
+      WHERE link.product_id=v.review_id
+        AND (v.approved_fields->'photos') ? ph.id::text
+        AND COALESCE(ph.audit->>'origin','') IN ('','UPLOAD','ADJUSTED','AI_EDIT','COMPOSITION')
         AND NOT EXISTS (
           SELECT 1 FROM catalog_review_photo_work w JOIN catalog_review_photo_test_resets r
           ON r.product_id=w.product_id AND r.actor_id=w.actor_id
@@ -143,7 +170,7 @@ export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externa
       : row.price_kind === "SET" && row.price_currency === "GEL" && (row.price_minor ?? 0) > 0
         ? row.price_minor! / 100 : null;
     return { ...row, product: row.eligible
-      ? projectShowcaseProduct(row.baseline, row.approved_fields, terms, row.available, basePrice, row.photo_asset_keys) : null };
+      ? projectShowcaseProduct(row.baseline, row.approved_fields, terms, row.available, basePrice, row.photo_asset_keys, row.photo_previews) : null };
   });
 }
 
@@ -168,4 +195,27 @@ export async function storefrontShowcase(db: DbExecutor, authenticatedStoreKey: 
       source: { kind: "khidi_api", mode: "showcase", orders: "staff_reservation" }, categories, product_types, brands,
       attribute_vocabulary, spec_vocabulary, quality_issue_labels, products };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
+}
+
+/** Only bytes of a selected, visible pilot gallery are released to its own authenticated store.
+ * No photo UUID, private path, storage URL or raw original is part of the public contract.
+ */
+export async function readShowcasePhoto(db: DbExecutor, storeKey: string, externalId: string, sha256: string,
+  storage?: Pick<MediaStorage, "readPrivate">) {
+  if (!/^at-[1-9]\d{0,15}$/.test(externalId) || !photoDigest.test(sha256)) {
+    throw new AppError("NOT_FOUND", "Photo unavailable.");
+  }
+  const [row] = await readShowcaseRows(db, storeKey, [externalId]);
+  if (!row?.product?.reviewed_gallery?.some(photo => photo.file === "reviewed/" + sha256 + ".webp")) {
+    throw new AppError("NOT_FOUND", "Photo unavailable.");
+  }
+  const preview = Object.values(row.photo_previews).find(photo => photo.sha256 === sha256);
+  if (!preview) throw new AppError("NOT_FOUND", "Photo unavailable.");
+  const bytes = await (storage ?? getMediaStorage()).readPrivate(preview.key, sha256, preview.version ?? undefined);
+  if (bytes.byteLength < 12 || bytes.byteLength > maximumPhotoBytes ||
+      Buffer.from(bytes.subarray(0,4)).toString("ascii") !== "RIFF" ||
+      Buffer.from(bytes.subarray(8,12)).toString("ascii") !== "WEBP") {
+    throw new AppError("PRECONDITION_FAILED", "Photo unavailable.");
+  }
+  return bytes;
 }
