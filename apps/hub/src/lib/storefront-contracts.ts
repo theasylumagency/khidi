@@ -25,11 +25,16 @@ export function storefrontOpenApi() {
       200:{description:"Catalog v1",content:{"application/json":{schema:{...catalogSchema,$id:"urn:store-catalog:v1",title:"Store catalog v1"}}}},
       401:{description:"Invalid key"},403:{description:"Wrong storefront"},409:{description:"Baseline not loaded"},
       429:{description:"Per-key rate limit"}}}};
-  paths[base+"/showcase"]={get:{description:"Browse-only legacy assortment for the explicitly configured trial store.",
+  paths[base+"/showcase"]={get:{description:"Visible legacy assortment and the authenticated store’s declared online availability.",
     security:[{serviceKey:[]}],parameters:[parameter("store")],responses:{
-      200:{description:"Catalog v1 with source.mode=showcase and unconfirmed stock"},
+      200:{description:"Catalog v1 with source.orders=staff_reservation and nullable available_to_sell"},
       401:{description:"Invalid key"},403:{description:"Wrong storefront"},404:{description:"Showcase disabled"},
-      409:{description:"Baseline not loaded"},429:{description:"Per-key rate limit"}}}};
+      409:{description:"Baseline not loaded"},429:{description:"Per-key rate limit"}}},
+    post:{description:"Reserve one complete pay-on-receipt order, read its warehouse status or cancel it.",
+      security:[{serviceKey:[]}],parameters:[parameter("store"), {name:"Idempotency-Key",in:"header",required:true,schema:{type:"string",format:"uuid"}}],
+      responses:{200:{description:"Fulfillment status or cancellation receipt"},201:{description:"Reserved and queued for staff"},
+        400:{description:"Invalid command"},401:{description:"Invalid key"},404:{description:"Unknown fulfillment or disabled pilot"},
+        409:{description:"Price, inventory or workflow changed"},429:{description:"Per-key rate limit"}}}};
   const operations:[string,keyof typeof apiCommands,string][]=[
     ["/reservations","reserve","COD/PICKUP confirms here and requires confirmation. CARD/BANK must not include confirmation yet."],
     ["/reservations/{id}/commit","commit","CARD payment success / BANK approval and order acceptance. COD/PICKUP confirms at reserve."],

@@ -44,7 +44,7 @@
                          "promo": {"type": ["number", "null"]}},
           "description": "base = price floor set in Khidi; promo is managed only in Khidi"},
         "availability": {"type": "object", "required": ["status"],
-          "properties": {"status": {"enum": ["in_stock", "low_stock", "out_of_stock", "confirm_with_store"]}}},
+          "properties": {"available_to_sell": {"type": ["integer", "null"], "minimum": 0}, "status": {"enum": ["in_stock", "low_stock", "out_of_stock", "confirm_with_store"]}}},
         "visible": {"type": "boolean"},
         "attributes": {"type": "object", "description": "normalised, filterable values (see attribute_vocabulary)"},
         "specs": {"type": "array", "items": {"type": "object", "required": ["key", "label", "value"],

@@ -113,3 +113,9 @@ It checks reserve/payment replay, automatic completion, fulfillment get/ensure,
 host isolation and a real local receiver verifying signed AUTO_ASSUMED webhooks.
 Credentials stay in memory and are never printed. The automated HTTP fixture also
 checks cross-storefront denial, revoked keys, mandatory idempotency and HTTP 429.
+
+## Paired pilot checkout (ADR-020)
+
+GET the configured store’s `/showcase` path. With `source.orders=staff_reservation`, a product’s `availability.available_to_sell` is its remaining allocation after reservations and commitments. A null count is undeclared.
+
+POST JSON to that exact path with the same service credential and an opaque UUID in `Idempotency-Key`. To reserve send `action: reserve`, `delivery: pickup|delivery`, a UTC ISO `confirmBy` within 20 minutes, and a unique list of `items` containing external `productId`, positive `quantity` and final GEL `unitPrice` in tetri. Submit only after the shopper confirms. Reuse the same key and payload on transport failure. A 201 response includes the reservation ID, fulfillment request ID and expiry. POST `action: status|cancel` with `fulfillmentRequestId` for follow-up. Do not include customer or address data. Staff pick and hand over in the controlled workflow.
