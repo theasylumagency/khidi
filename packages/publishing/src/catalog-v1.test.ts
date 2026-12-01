@@ -2,7 +2,11 @@ import { expect, it, vi } from "vitest";
 import { confirmFulfillmentUnit, handoverOrder, reserveShowcaseOrder } from "../../fulfillment/src/workflow.ts";
 import { cancelStorefrontFulfillment, expireDueShowcaseReservations } from "../../fulfillment/src/storefront-api.ts";
 import { sql } from "drizzle-orm";
-import { connectMigratorDatabase } from "@khidi/db";
+import { connectMigratorDatabase, outboxEvents, outboxDeliveries } from "@khidi/db";
+import { eq } from "drizzle-orm";
+import { withDomainTransaction } from "@khidi/domain";
+import { fanoutStorefrontEvents } from "./webhooks.ts";
+import { projectWebhook } from "./webhook-projection.ts";
 import { createUuidV7 } from "@khidi/shared";
 import { reservationFixture } from "../../reservations/src/reservation.test-fixture.ts";
 import { storefrontShowcase } from "./showcase.ts";
@@ -98,6 +102,27 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         expect((await storefrontCatalogV1(tx, f.stores[1]!.id)).products).toEqual([]);
         vi.stubEnv("KHIDI_SHOWCASE_STOREFRONT_KEY", f.store.key);
         await expect(storefrontShowcase(tx, f.stores[1]!.key)).rejects.toMatchObject({ code: "NOT_FOUND" });
+        // A mapped pilot SKU need not be in ordinary storefront listings.
+        const signal = await withDomainTransaction(tx, f.actor, ctx => ctx.emitOutboxEvent({
+          eventType: "PRICE_CHANGED", aggregateType: "sku", aggregateId: legacyOnly.sku.id,
+          storefrontId: f.store.id, payload: { private: "do not forward" }, consumers: []
+        }));
+        expect(await fanoutStorefrontEvents(tx, signal.eventId)).toBe(1);
+        const [event] = await tx.select().from(outboxEvents).where(eq(outboxEvents.id, signal.eventId));
+        const deliveries = await tx.select().from(outboxDeliveries).where(eq(outboxDeliveries.outboxEventId, signal.eventId));
+        expect(deliveries.map(row => row.consumer)).toEqual(["storefront:" + f.store.id]);
+        expect(await projectWebhook(tx, event!, f.store.id)).toMatchObject({
+          id: signal.eventId, type: "PRICE_CHANGED", data: { refresh: true }
+        });
+        expect(JSON.stringify(await projectWebhook(tx, event!, f.store.id))).not.toContain(legacyOnly.sku.id);
+        expect(await projectWebhook(tx, event!, f.stores[1]!.id)).toBeNull();
+        expect(await fanoutStorefrontEvents(tx, signal.eventId)).toBe(0);
+        const foreign = await withDomainTransaction(tx, f.actor, ctx => ctx.emitOutboxEvent({
+          eventType: "PRICE_CHANGED", aggregateType: "sku", aggregateId: legacyOnly.sku.id,
+          storefrontId: f.stores[1]!.id, payload: {}, consumers: []
+        }));
+        await fanoutStorefrontEvents(tx, foreign.eventId);
+        expect(await tx.select().from(outboxDeliveries).where(eq(outboxDeliveries.outboxEventId, foreign.eventId))).toEqual([]);
         const trial = await storefrontShowcase(tx, f.store.key);
         expect(trial.source).toEqual({ kind: "khidi_api", mode: "showcase", orders: "staff_reservation" });
         expect(trial.products).toHaveLength(2);
