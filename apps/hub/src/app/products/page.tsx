@@ -10,11 +10,13 @@ import {
 } from "@khidi/products";
 import { requirePageAuth } from "../../lib/session.ts";
 import { ProductCreateForm } from "../../components/product-create-form.tsx";
+import { accountingConnections } from "@khidi/inventory/accounting-connections";
+import { listLegalEntities } from "@khidi/entities";
 
 export const dynamic = "force-dynamic";
 
 export default async function ProductsWorkspacePage({ searchParams }: {
-  searchParams: Promise<{ q?: string | string[]; english?: string | string[] }>;
+  searchParams: Promise<{ q?: string | string[]; english?: string | string[]; state?: string | string[] }>;
 }) {
   const principal = await requirePageAuth({
     allowedRoles: ["ADMIN", "OPERATOR", "STOCK_MANAGER"]
@@ -27,6 +29,8 @@ export default async function ProductsWorkspacePage({ searchParams }: {
     listProductTypes(db),
     listLegacyUrls(db), searchParams
   ]);
+  const connections = accountingConnections();
+  const showAccounting = (await listLegalEntities(db)).some((entity) => connections.has(entity.id));
 
   const canCreateSku = principal.role === "ADMIN" || principal.role === "OPERATOR";
   const search = typeof filters.q === "string" ? filters.q.trim() : "";
@@ -34,6 +38,7 @@ export default async function ProductsWorkspacePage({ searchParams }: {
   const readyWithoutEnglish = filters.english === "ready-without-approval";
   const visibleSkus = skus.filter((sku) => {
     if (readyWithoutEnglish && (sku.lifecycleState !== "READY" || sku.englishContentStatus === "approved")) return false;
+    if (typeof filters.state === "string" && filters.state && sku.lifecycleState !== filters.state) return false;
     return !query || [sku.internalSku, sku.displayNameKa, sku.displayNameEn, sku.modelCode,
       ...(sku.searchAliasesKa ?? []), ...(sku.searchAliasesEn ?? [])].some((value) => value?.toLowerCase().includes(query));
   });
@@ -42,31 +47,35 @@ export default async function ProductsWorkspacePage({ searchParams }: {
     <div className="hub-stack">
       <header className="hub-page-toolbar">
         <h1>{t("content.catalog")}</h1>
-        {principal.role === "ADMIN" ? <Link className="hub-control-link" href="/products/configuration">{t("setup.subtypes")}</Link> : null}
+        <div className="k-actions">
+          {canCreateSku ? <a className="k-btn k-btn--primary" href="#new-sku">+ {t("ui.catalog.create")}</a> : null}
+          {principal.role === "ADMIN" ? <Link className="k-btn k-btn--secondary" href="/products/configuration">{t("setup.subtypes")}</Link> : null}
+        </div>
       </header>
-      <dl className="hub-summary">
-        <div><dt>{t("ui.catalog.skus")}</dt><dd>{skus.length}</dd></div>
-        <div><dt>{t("ui.catalog.categories")}</dt><dd>{categories.filter((category) => !category.isUnclassified).length}</dd></div>
-        <div><dt>{t("ui.catalog.types")}</dt><dd>{productTypes.length}</dd></div>
-        <div><dt>{t("ui.catalog.legacy")}</dt><dd>{legacyUrls.length}</dd></div>
-      </dl>
-      {canCreateSku ? (
-        <details className="hub-panel">
-          <summary>{t("ui.catalog.create")}</summary>
-          <ProductCreateForm productTypes={productTypes} />
-        </details>
-      ) : null}
       <section className="hub-panel hub-stack">
         <h2>{t("content.catalog_table")}</h2>
         <form action="/products" className="hub-form-row">
           <label>{t("content.search")} <input type="search" name="q" defaultValue={search} placeholder={t("ui.search_placeholder")} /></label>
+          {typeof filters.state === "string" && filters.state ? <input type="hidden" name="state" value={filters.state} /> : null}
           <label><input type="checkbox" name="english" value="ready-without-approval" defaultChecked={readyWithoutEnglish} /> {t("content.ready_without_en")}</label>
           <button type="submit">{t("content.apply_filters")}</button>
         </form>
         {visibleSkus.length === 0 ? <p className="hub-empty">{t("content.no_matches")}</p> : null}
 
-        <CatalogTable skus={visibleSkus} />
+        <CatalogTable skus={visibleSkus} showAccounting={showAccounting} />
       </section>
+      <dl className="hub-summary">
+        <div><dt>{t("ui.catalog.skus")}</dt><dd>{skus.length}</dd></div>
+        <div><dt>{t("ui.catalog.categories")}</dt><dd>{categories.filter((category) => !category.isUnclassified).length}</dd></div>
+        <div><dt>{t("ui.catalog.types")}</dt><dd>{productTypes.length}</dd></div>
+        {legacyUrls.length ? <div><dt>{t("ui.catalog.legacy")}</dt><dd>{legacyUrls.length}</dd></div> : null}
+      </dl>
+      {canCreateSku ? (
+        <details className="hub-panel">
+          <summary>{t("ui.catalog.create")}</summary>
+          <div id="new-sku"><ProductCreateForm productTypes={productTypes} /></div>
+        </details>
+      ) : null}
 
       <details className="hub-panel">
         <summary>{t("ui.catalog.types")}</summary>
