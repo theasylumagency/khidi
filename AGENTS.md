@@ -61,6 +61,7 @@ If two sources conflict and this list does not resolve it, stop and ask. Do not 
 | M8 Inventory core | Merged to `main` (PR #15); I6 disabled by Accepted ADR-013 |
 | M9 Reservations and fulfillment | Merged to `main` (PR #16), owner-reviewed; R8 deferred under ADR-014 |
 | M10 Reports, notifications and audit | Merged to `main` (PR #17) |
+| Browse-only pilot assortment | Owner-approved legacy showcase for one paired store. See [ADR-019](docs/adr/ADR-019-browse-only-showcase.md). |
 | Storefront onboarding, Hub side | Invitation, seller approval and targeted reconnection in draft review. See [ADR-018](docs/adr/ADR-018-storefront-pairing.md). |
 | M11 Hardening, restore, E2E, user management and reference setup | H1–H10 implemented and locally verified on `m11-hardening`; Draft PR #18 review, human pilot gates pending |
 

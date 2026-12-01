@@ -1,8 +1,9 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { sql } from "drizzle-orm";
 import { connectMigratorDatabase } from "@khidi/db";
 import { createUuidV7 } from "@khidi/shared";
 import { reservationFixture } from "../../reservations/src/reservation.test-fixture.ts";
+import { storefrontShowcase } from "./showcase.ts";
 import { storefrontCatalogV1 } from "./catalog-v1.ts";
 
 it("exports a stable catalog v1 with only published own-store fields and prices", async () => {
@@ -40,10 +41,12 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
       (${src},${"b".repeat(64)},${batch},${JSON.stringify(metadata)}::jsonb)`);
         const baseline = {
           id: "at-" + wp,
-          name: "private baseline",
+          name: "Sample motor",
+          slug: "sample-motor", legacy_wp_id: wp, category: "AGRI_MACHINERY", product_type: "MOTOBLOCK",
+          brand: null, model: null, subtitle: null, visible: true, attributes: {}, specs: [], features: [],
           description: "private baseline",
           price: { base: 4000 },
-          media: [{ source_url: "https://legacy.example/private.jpg" }],
+          media: [{ file: "originals/abcdefabcdef1234_motor.jpg", role: "main", position: 1, source_url: "https://legacy.example/private.jpg" }],
           codes: { supplier: "private" },
           data_quality: { score: 80, issues: [] }
         };
@@ -86,10 +89,20 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         expect(JSON.stringify(catalog)).not.toMatch(/private|legacy\.example|KH-\d/i);
         expect(await storefrontCatalogV1(tx, f.store.id)).toEqual(catalog);
         expect((await storefrontCatalogV1(tx, f.stores[1]!.id)).products).toEqual([]);
+        vi.stubEnv("KHIDI_SHOWCASE_STOREFRONT_KEY", f.store.key);
+        await expect(storefrontShowcase(tx, f.stores[1]!.key)).rejects.toMatchObject({ code: "NOT_FOUND" });
+        const trial = await storefrontShowcase(tx, f.store.key);
+        expect(trial.source).toEqual({ kind: "khidi_api", mode: "showcase" });
+        expect(trial.products).toHaveLength(1);
+        expect(trial.products[0]).toMatchObject({ id: baseline.id, name: baseline.name, slug: baseline.slug,
+          availability: { status: "confirm_with_store" }, price: { base: 4000, promo: null },
+          codes: {}, media: [{ file: baseline.media[0]!.file, role: "main", position: 1 }] });
+        expect(JSON.stringify(trial)).not.toMatch(/legacy\.example|source_url|"supplier"/);
         throw rollback;
       })
     ).rejects.toBe(rollback);
   } finally {
+    vi.unstubAllEnvs();
     await connection.close();
   }
 });

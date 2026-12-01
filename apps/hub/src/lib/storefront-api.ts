@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { type DbExecutor, getDb } from "@khidi/db";
 import { consumeStorefrontRateLimit, verifyStorefrontServiceCredential } from "@khidi/auth";
+import { storefrontShowcase } from "@khidi/publishing/showcase";
 import { storefrontCatalogV1 } from "@khidi/publishing/catalog-v1";
 import { storefrontProduct, storefrontProducts } from "@khidi/publishing/storefront-api";
 import { confirmOrder, releaseOrder, reserveOrder } from "@khidi/fulfillment";
@@ -38,6 +39,10 @@ export async function handleStorefrontApi(request:Request,params:{store:string;r
     if(new Set(url.searchParams.keys()).size!==[...url.searchParams.keys()].length)throw new AppError("VALIDATION_ERROR","Repeated query key.");
     const query=parseInput(collectionQuerySchema,Object.fromEntries(url.searchParams));
     if(request.method==="GET") {
+      if (resource === "showcase" && path.length === 1) {
+        if (url.searchParams.size) throw new AppError("VALIDATION_ERROR", "Unexpected query parameters.");
+        return apiJson(await storefrontShowcase(db, credential.storefrontKey));
+      }
       if (resource === "catalog" && path.length === 1) {
         if (url.searchParams.size) throw new AppError("VALIDATION_ERROR","The full Georgian catalog accepts no query parameters.");
         return apiJson(await storefrontCatalogV1(db,credential.storefrontId));
@@ -51,6 +56,9 @@ export async function handleStorefrontApi(request:Request,params:{store:string;r
         return apiJson(id ? items[0] : {...data,items});
       }
     } else if(request.method==="POST") {
+      if (credential.storefrontKey === process.env.KHIDI_SHOWCASE_STOREFRONT_KEY && resource === "reservations" && path.length === 1) {
+        throw new AppError("FORBIDDEN", "Showcase stores cannot reserve stock.");
+      }
       const key=parseInput(z.string().max(36).uuid(),request.headers.get("idempotency-key")),raw=await readJson(request);
       let result;
       if(resource==="reservations" && path.length===1)result=await reserveOrder(db,principal,key,parseInput(apiCommands.reserve,raw));
