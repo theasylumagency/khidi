@@ -41,3 +41,66 @@ The four editorial states are IMPORTED, IN_REVIEW, VERIFIED and NEEDS_UPDATE. VE
 Only mapped, READY products with enabled own-store listings and publishable Georgian content enter the feed. Display text and verified facts come from the Hub publication. Prices are the store's GEL floor in major units. Stock uses the same own-store availability projection as the existing API; the numeric available_to_sell is returned for sellable items and null for products with unresolved sellability blockers. Media entries identify public derivatives by their store-relative `originals/<published-name>.webp` path and their approved storefront URL. RODO indexes the files under `MEDIA_DIR/originals`. Copy the public derivatives there before switching sources. Source supplier codes, private photo URLs and unconfirmed technical relationships stay in the Hub. Reviewed accessory, part and consumable links require both endpoints to be present in the same response. The richer pilot relation kinds, photo selections and free-form facts remain available on the internal SKU page. The v1 quality score describes the imported baseline.
 
 Before cutover, compare the full response with the store's current publication and confirm which products should be visible. The import is independent of switching RODO from its file source.
+
+
+## Submitted Review data in the transitional showcase
+
+The mapped, submitted card is the editorial authority for its confirmed fields. The
+showcase reads the existing view on each request, so submissions made before this
+release and future submissions follow exactly the same path. No second submission,
+new import, or READY transition is needed.
+
+A confirmed facts list replaces the historic spec list, with the original label and
+value text, marked `source: editorial`. A matching historical label may retain its
+display key, but machine-parsed numeric values, derived attributes, features and
+subtitle are not copied into this confirmed list. An absent/uncertain field keeps the
+existing historical fallback; an explicitly empty approved field removes its values.
+Kit text and typed editorial links are separate optional catalog fields; they never
+enter compatibility, bundle, inventory or evidence calculations. Only visible mapped
+link targets are included. Internal/private text, review sources, UUIDs and evidence
+documents are not published as editorial content.
+
+Existing selected photos are matched by product-local imported asset key and ordered
+as the submitted gallery. An empty confirmed selection removes the gallery. If a
+selected asset has no matching existing original (including an uploaded or edited
+photo), retain the current historical gallery and return `photo_selection_pending`.
+This is a delivery gap, not an editorial decision. Transfer of reviewed image bytes
+from protected storage is a separate step. No storage URL, private key or review
+photo ID is exported. The store reports the gap in admin. No new evidence approval,
+READY transition, price, stock, or reservation policy is implied.
+
+The policy applies to the designated existing showcase; the ordinary canonical
+catalog and its publication gates remain unchanged. No migrations or data replay are
+needed. The paired store continues to fetch the current source via webhook and its
+periodic check.
+
+### Read-only audit of completed rounds
+
+Run against the installed source database (read-only). The result distinguishes
+submitted, mapped, excluded and discontinued cards from field-level confirmation.
+Do not treat a closed round's unsent drafts as submitted.
+
+```sql
+BEGIN READ ONLY;
+WITH cards AS (
+  SELECT c.round_no, c.wordpress_id, v.external_id, f.id AS submission_id,
+    f.response->>'assortment' AS assortment, v.approved_fields
+  FROM catalog_feedback_round_cards c
+  CROSS JOIN catalog_v1_source src
+  LEFT JOIN catalog_legacy_products p
+    ON p.batch_id=src.batch_id AND p.wordpress_id=c.wordpress_id
+  LEFT JOIN catalog_feedback_entries f ON f.product_id=p.id AND f.submitted
+  LEFT JOIN catalog_v1_editorial v ON v.wordpress_id=c.wordpress_id
+)
+SELECT round_no, count(*) AS cards,
+  count(submission_id) AS submitted,
+  count(*) FILTER (WHERE submission_id IS NOT NULL AND external_id IS NOT NULL) AS mapped,
+  count(*) FILTER (WHERE submission_id IS NOT NULL AND external_id IS NULL) AS unmapped,
+  count(*) FILTER (WHERE assortment='DISCONTINUED') AS discontinued,
+  count(*) FILTER (WHERE submission_id IS NOT NULL AND approved_fields ? 'facts') AS facts,
+  count(*) FILTER (WHERE submission_id IS NOT NULL AND approved_fields ? 'kit') AS kit,
+  count(*) FILTER (WHERE submission_id IS NOT NULL AND approved_fields ? 'links') AS links,
+  count(*) FILTER (WHERE submission_id IS NOT NULL AND approved_fields ? 'photos') AS photos
+FROM cards GROUP BY round_no ORDER BY round_no;
+ROLLBACK;
+```
