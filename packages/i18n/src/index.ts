@@ -1,6 +1,7 @@
 import type { GranularPermission, SupportedLocale, UserRole } from "@khidi/shared";
 import { CATALOG_REVIEW_LABELS } from "./catalog-review.ts";
 import { PAIRING_LABELS } from "./storefront-pairing.ts";
+import { PRICE_DESK_LABELS, PRODUCT_PAGE_LABELS, TODAY_LABELS } from "./price-desk.ts";
 
 export interface NavItem {
   key: string;
@@ -412,7 +413,7 @@ const SCANNING_LABELS = {
   "publishing.sellable": "გასაყიდად მზადაა",
   "publishing.eligible": "მზადაა",
   "publishing.no_storefronts": "მაღაზიები ჯერ არ არის დამატებული.",
-  "publishing.blocker.SKU_NOT_READY": "SKU-ს READY სტატუსი სჭირდება.",
+  "publishing.blocker.SKU_NOT_READY": "პროდუქტი ჯერ არ არის დამტკიცებული (სტატუსი „მზადაა“).",
   "publishing.blocker.IDENTITY_CONFLICT": "პროდუქტის იდენტობაში წინააღმდეგობაა.",
   "publishing.blocker.MISSING_CANONICAL_SLUG": "საჯარო მისამართი აკლია ან შესასწორებელია.",
   "publishing.blocker.MISSING_SELLER_ACCOUNTING_MAPPING": "გამყიდველის ბუღალტრული მიბმა აკლია.",
@@ -1073,6 +1074,9 @@ export const DICTIONARY = {
     ...SETUP_LABELS,
     ...INVENTORY_LABELS,
     ...PRICING_LABELS,
+    ...PRICE_DESK_LABELS,
+    ...PRODUCT_PAGE_LABELS,
+    ...TODAY_LABELS,
     ...SCANNING_LABELS,
     "ui.brand": "Khidi",
     "ui.power": "სიმძლავრე",
@@ -1187,6 +1191,9 @@ export const DICTIONARY = {
     ...SETUP_LABELS,
     ...INVENTORY_LABELS,
     ...PRICING_LABELS,
+    ...PRICE_DESK_LABELS,
+    ...PRODUCT_PAGE_LABELS,
+    ...TODAY_LABELS,
     ...SCANNING_LABELS,
     "ui.brand": "Khidi",
     "ui.power": "Power",
