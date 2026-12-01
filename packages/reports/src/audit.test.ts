@@ -52,3 +52,15 @@ it("filters service keys, background jobs and workflow policies as distinct acto
   expect((await auditHistory(f.db,f.actor.userId,{actorType:principalType,actorId:principalId,action:"M10_ACTOR_FIXTURE",entityIdScope:f.entities[0]!.id})).rows).toHaveLength(1);
  }
 });
+it("the business view hides storefront polling and job bookkeeping, the full view keeps them, and the product filter follows skuId",async()=>{
+ const f=await inventoryFixture(false),correlationId="cor_"+createUuidV7();
+ await withDomainTransaction(f.db,{...f.actor,correlationId},async ctx=>{
+  await ctx.recordAudit({action:"STOREFRONT_API_REQUESTED",entityType:"storefront_api_key",entityId:createUuidV7(),after:{requests:2}});
+  await ctx.recordAudit({action:"NOTIFICATION_READ",entityType:"notification",entityId:createUuidV7(),after:{read:true}});
+  await ctx.recordAudit({action:"STOREFRONT_PRICE_SET",entityType:"storefront_price",entityId:createUuidV7(),after:{skuId:f.sku.id,basePriceMinor:125000}});
+ });
+ const business=await auditHistory(f.db,f.actor.userId,{correlationId,view:"business"});
+ expect(business.rows.map(r=>r.action)).toEqual(["STOREFRONT_PRICE_SET"]);
+ expect((await auditHistory(f.db,f.actor.userId,{correlationId,view:"all"})).rows).toHaveLength(3);
+ expect((await auditHistory(f.db,f.actor.userId,{correlationId,skuId:f.sku.id})).rows.map(r=>r.action)).toEqual(["STOREFRONT_PRICE_SET"]);
+});
