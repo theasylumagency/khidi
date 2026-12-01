@@ -11,6 +11,4 @@ CREATE TABLE storefront_canonical_activations (
   UNIQUE (storefront_id, slug)
 );
 GRANT SELECT, INSERT ON storefront_canonical_activations TO hub_app;
-CREATE TRIGGER storefront_canonical_activations_immutable
-  BEFORE UPDATE OR DELETE ON storefront_canonical_activations
-  FOR EACH ROW EXECUTE FUNCTION enforce_append_only_table();
+SELECT enforce_append_only_table('storefront_canonical_activations');
