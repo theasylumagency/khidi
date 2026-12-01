@@ -195,7 +195,6 @@ export async function applyStockMovementBatch(db: DbExecutor, actor: DomainActor
         requireCondition(proofs.assertApprovedCountLine, "Count workflow must verify its approved line inside the transaction.");
         await proofs.assertApprovedCountLine!(ctx,m);
       }
-      if (r.precondition === "RETURN" && proofs.assertScanConfirmedReturn) await proofs.assertScanConfirmedReturn(ctx,m);
       if (r.precondition.startsWith("LOST")) requireCondition(proofs.cancelLostFulfillmentLine, "Lost-unit workflow must cancel the line in the same transaction.");
       if (m.type === "COMMIT" && lineState(history,m).cod) {
         const index = movements.indexOf(m);
@@ -217,6 +216,10 @@ export async function applyStockMovementBatch(db: DbExecutor, actor: DomainActor
         const confirmations = await ctx.tx.select().from(unitConfirmations).where(inArray(unitConfirmations.id,ids));
         requireCondition(confirmations.length === ids.length, "The workflow unit confirmation is missing.");
         scanConfirmed = confirmations.every((c)=>c.method === "SCAN");
+        if (r.precondition === "RETURN" && proofs.assertScanConfirmedReturn) {
+          requireCondition(scanConfirmed, "Scan-confirmed returns require a scan proof for each unit.");
+          await proofs.assertScanConfirmedReturn(ctx, { ...m, scanConfirmed });
+        }
       }
       const d = r.deltas.map((coefficient)=>coefficient*m.quantity);
       const nextP = { shelf:p!.shelf+d[0]!, staging:p!.staging+d[1]!, allocatedTotal:p!.allocatedTotal+d[2]! };
