@@ -140,3 +140,33 @@ separate persistent reviewed-media volume. The existing webhook/periodic refresh
 automatically catches up; no migrations, replay, new credentials or review
 submissions are required. Inspect pending galleries and verify actual local files
 and rendered images before accepting the stage.
+
+
+### Stage 3D — canonical expansion (preparation)
+
+The existing authenticated catalog endpoint now includes native, unmapped READY
+SKUs with an enabled own-store listing and publishable Georgian content, as well
+as mapped products. An explicitly discontinued Review product remains excluded.
+The immutable legacy mapping keeps its original external ID. A native SKU uses
+`p-` followed by its compact UUID (no WordPress ID). Names and slugs do not
+determine identity. Do not use the legacy audit score of 0 with the
+`legacy_score_not_applicable` issue as a quality judgment for native products.
+Approved canonical category/type labels and verified new brands extend the
+existing catalog vocabulary where necessary. Conflicting existing type/category
+mappings are not silently reassigned.
+
+The optional `canonical_gallery` is an ordered digest-addressed delivery plan
+for current, verified, published WebP derivatives. Prefer the largest published
+variant up to 1600 px and 8 MiB. The selected main image must come first; do not
+offer an incomplete plan. The existing media list remains available for backward
+compatibility. Fetch only a digest listed in that product's current plan with the
+same own-store credential: `GET /api/v1/storefront/{store}/catalog?product=<external-id>&photo=<sha256>`.
+The Hub rechecks the own-store publication and reads the exact immutable derivative,
+not a raw image or a private URL. The receiving store validates and prepares the
+bytes locally before any later activation. No new public proxy path or credentials.
+
+This preparation deliberately leaves showcase publishing, legacy checkout and
+reservation behavior unchanged. The next activation step must preserve the stable
+IDs, prices and store overrides, avoid restoring withdrawn legacy content, handle
+slug conflicts, and enforce the regular canonical reservation gates. Do not switch
+the whole catalog merely because the preview is nonempty.
