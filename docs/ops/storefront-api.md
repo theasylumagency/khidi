@@ -86,6 +86,8 @@ Receivers verify `X-Khidi-Signature: v1=<hex>` using HMAC-SHA256 over
 `X-Khidi-Timestamp + "." + exact UTF-8 body`, reject timestamps outside five minutes,
 then deduplicate `id`. A delivery's body is immutable across retries. Delivery is at
 least once; a crash after acceptance can cause a duplicate.
+The designated paired showcase also receives catalog invalidations for mapped legacy SKUs, even before READY or an ordinary listing. Submitted Review cards map to their pilot SKU. Its catalog signals contain only data: { refresh: true }, with the standard signed envelope. Store-specific signals never target another storefront. The receiver fetches its current authenticated showcase, never applies the event as a product snapshot. The existing periodic catalog check is still required.
+
 Delivery order is not guaranteed. Treat catalog/price/stock events as invalidations and
 fetch the current resource from the own-store API; do not apply an older snapshot over
 a newer one. Fulfillment snapshots identify their original event time and id as well.
