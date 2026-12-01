@@ -4,7 +4,7 @@ import { consumeStorefrontRateLimit, verifyStorefrontServiceCredential } from "@
 import { storefrontShowcase } from "@khidi/publishing/showcase";
 import { storefrontCatalogV1 } from "@khidi/publishing/catalog-v1";
 import { storefrontProduct, storefrontProducts } from "@khidi/publishing/storefront-api";
-import { confirmOrder, releaseOrder, reserveOrder } from "@khidi/fulfillment";
+import { confirmOrder, releaseOrder, reserveOrder, reserveShowcaseOrder } from "@khidi/fulfillment";
 import { cancelStorefrontFulfillment, ensureStorefrontFulfillment, getStorefrontFulfillment } from "@khidi/fulfillment/storefront-api";
 import { extendReservation, parseInput } from "@khidi/reservations";
 import { AppError } from "@khidi/shared";
@@ -60,6 +60,20 @@ export async function handleStorefrontApi(request:Request,params:{store:string;r
         throw new AppError("FORBIDDEN", "Showcase stores cannot reserve stock.");
       }
       const key=parseInput(z.string().max(36).uuid(),request.headers.get("idempotency-key")),raw=await readJson(request);
+      if (resource === "showcase" && path.length === 1 && credential.storefrontKey === process.env.KHIDI_SHOWCASE_STOREFRONT_KEY) {
+        const command = parseInput(z.object({action: z.enum(["reserve", "status", "cancel"])}).passthrough(), raw);
+        if (command.action === "reserve") {
+          const receipt = await reserveShowcaseOrder(db, principal, key, raw);
+          return apiJson(receipt.body, receipt.status);
+        }
+        const ref = parseInput(z.object({action: z.enum(["status", "cancel"]), fulfillmentRequestId: z.string().uuid()}).strict(), raw);
+        if (ref.action === "cancel") {
+          const result = await cancelStorefrontFulfillment(db, principal, key, {fulfillmentRequestId: ref.fulfillmentRequestId, reason: "STOREFRONT_CANCELLATION"});
+          return apiJson(result.body, result.status);
+        }
+        const current = await getStorefrontFulfillment(db, principal, ref.fulfillmentRequestId);
+        return apiJson({ status: current.status, requiresReturnToShelf: current.requiresReturnToShelf });
+      }
       let result;
       if(resource==="reservations" && path.length===1)result=await reserveOrder(db,principal,key,parseInput(apiCommands.reserve,raw));
       else if(resource==="reservations" && path.length===3) {

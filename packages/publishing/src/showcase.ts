@@ -12,7 +12,7 @@ type Baseline = Omit<LegacyCatalogProduct, "media" | "specs"> & {
   media: { file: string; role: "main" | "gallery"; position: number }[];
 };
 
-export function projectShowcaseProduct(b: Baseline, reviewed: ReviewedFields, privateTerms: string[]) {
+export function projectShowcaseProduct(b: Baseline, reviewed: ReviewedFields, privateTerms: string[], available: number | null = null) {
   const publicText = (value: string) => !/https?:\/\/|khidi:\/\/|agro[\s._-]*trade|აგრო[\s._-]*თრეიდ/iu.test(value)
     && !findConfidentialPhrase(value, privateTerms);
   const name = reviewed.name?.join(" ") || b.name;
@@ -25,7 +25,7 @@ export function projectShowcaseProduct(b: Baseline, reviewed: ReviewedFields, pr
     subtitle: b.subtitle && publicText(b.subtitle) ? b.subtitle : null, name_legacy: null,
     category: b.category, product_type: b.product_type, brand: b.brand, model: b.model, variant_group: null,
     price: { currency: "GEL", base: b.price.base, promo: null },
-    availability: { status: "confirm_with_store" },
+    availability: { status: available === null ? "confirm_with_store" : available > 0 ? "in_stock" : "out_of_stock", available_to_sell: available },
     attributes: Object.fromEntries(Object.entries(b.attributes).filter(([key,v]) =>
       publicText(key) && (typeof v === "boolean" || publicText(v)))),
     specs: b.specs.filter(s => publicText(s.label) && publicText(s.value)).map(({key,label,value,num,num_max,unit}) =>
@@ -37,6 +37,29 @@ export function projectShowcaseProduct(b: Baseline, reviewed: ReviewedFields, pr
   };
 }
 
+/** Stock and order eligibility use the same store, pool, vocabulary and editorial projection. */
+export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externalIds?: string[]) {
+  if (!storeKey || storeKey !== process.env.KHIDI_SHOWCASE_STOREFRONT_KEY) throw new AppError("NOT_FOUND", "Showcase unavailable.");
+  const rows = await tx.execute<{ baseline: Baseline; approved_fields: ReviewedFields; eligible: boolean;
+    sku_id: string; allocation_id: string | null; pool_id: string | null; available: number | null; changed_at: string }>(sql`
+    SELECT v.baseline, v.approved_fields, v.sku_id, a.id AS allocation_id, pool.id AS pool_id,
+      CASE WHEN NOT s.is_composed_bundle AND s.identity_confidence <> 'CONFLICT' THEN ab.available_to_sell END AS available,
+      GREATEST(s.updated_at, v.reviewed_at, ab.updated_at) AS changed_at,
+      s.lifecycle_state <> 'ARCHIVED' AND v.baseline->'visible' = 'true'::jsonb
+      AND (f.response->>'assortment') IS DISTINCT FROM 'DISCONTINUED' AS eligible
+    FROM catalog_v1_editorial v JOIN skus s ON s.id = v.sku_id
+    JOIN storefronts st ON st.key = ${storeKey} AND st.active
+    LEFT JOIN stock_pools pool ON pool.id = st.availability_pool_id AND pool.active
+    LEFT JOIN allocations a ON a.sku_id = s.id AND a.storefront_id = st.id AND a.pool_id = pool.id
+    LEFT JOIN allocation_balances ab ON ab.allocation_id = a.id
+    LEFT JOIN catalog_feedback_entries f ON f.id = v.submission_id
+    ${externalIds ? sql`WHERE v.external_id IN (${sql.join(externalIds.map(id => sql`${id}`), sql`, `)})` : sql``}
+    ORDER BY v.external_id`);
+  const terms = await getCanonicalConfidentialTerms(tx);
+  return rows.rows.map(row => ({ ...row, product: row.eligible
+    ? projectShowcaseProduct(row.baseline, row.approved_fields, terms, row.available) : null }));
+}
+
 export async function storefrontShowcase(db: DbExecutor, authenticatedStoreKey: string) {
   if (!authenticatedStoreKey || process.env.KHIDI_SHOWCASE_STOREFRONT_KEY !== authenticatedStoreKey) {
     throw new AppError("NOT_FOUND", "Showcase unavailable.");
@@ -46,24 +69,14 @@ export async function storefrontShowcase(db: DbExecutor, authenticatedStoreKey: 
       sql`SELECT metadata, created_at FROM catalog_v1_source`
     )).rows[0];
     if (!source) throw new AppError("PRECONDITION_FAILED", "Catalog source has not been imported.");
-    const rows = await tx.execute<{ baseline: Baseline; approved_fields: ReviewedFields; eligible: boolean; changed_at: string }>(sql`
-      SELECT v.baseline, v.approved_fields, GREATEST(s.updated_at, v.reviewed_at) AS changed_at,
-        s.lifecycle_state <> 'ARCHIVED' AND v.baseline->'visible' = 'true'::jsonb
-        AND (f.response->>'assortment') IS DISTINCT FROM 'DISCONTINUED' AS eligible
-      FROM catalog_v1_editorial v JOIN skus s ON s.id = v.sku_id
-      LEFT JOIN catalog_feedback_entries f ON f.id = v.submission_id
-      ORDER BY v.external_id`);
-    const terms = await getCanonicalConfidentialTerms(tx);
+    const rows = await readShowcaseRows(tx, authenticatedStoreKey);
     const { schema_version, categories, product_types, brands, attribute_vocabulary,
       spec_vocabulary, quality_issue_labels } = source.metadata;
-    const products = rows.rows.filter(row => row.eligible).flatMap(row => {
-      const product = projectShowcaseProduct(row.baseline, row.approved_fields, terms);
-      return product ? [product] : [];
-    });
-    const generated = rows.rows.reduce((latest,row) => Math.max(latest, new Date(row.changed_at).getTime()),
+    const products = rows.flatMap(row => row.product ? [row.product] : []);
+    const generated = rows.reduce((latest,row) => Math.max(latest, new Date(row.changed_at).getTime()),
       new Date(source.created_at).getTime());
     return { schema_version, generated_at: new Date(generated).toISOString(),
-      source: { kind: "khidi_api", mode: "showcase" }, categories, product_types, brands,
+      source: { kind: "khidi_api", mode: "showcase", orders: "staff_reservation" }, categories, product_types, brands,
       attribute_vocabulary, spec_vocabulary, quality_issue_labels, products };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }

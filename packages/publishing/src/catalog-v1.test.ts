@@ -1,4 +1,6 @@
 import { expect, it, vi } from "vitest";
+import { reserveShowcaseOrder } from "../../fulfillment/src/workflow.ts";
+import { cancelStorefrontFulfillment } from "../../fulfillment/src/storefront-api.ts";
 import { sql } from "drizzle-orm";
 import { connectMigratorDatabase } from "@khidi/db";
 import { createUuidV7 } from "@khidi/shared";
@@ -92,12 +94,28 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         vi.stubEnv("KHIDI_SHOWCASE_STOREFRONT_KEY", f.store.key);
         await expect(storefrontShowcase(tx, f.stores[1]!.key)).rejects.toMatchObject({ code: "NOT_FOUND" });
         const trial = await storefrontShowcase(tx, f.store.key);
-        expect(trial.source).toEqual({ kind: "khidi_api", mode: "showcase" });
+        expect(trial.source).toEqual({ kind: "khidi_api", mode: "showcase", orders: "staff_reservation" });
         expect(trial.products).toHaveLength(1);
         expect(trial.products[0]).toMatchObject({ id: baseline.id, name: baseline.name, slug: baseline.slug,
-          availability: { status: "confirm_with_store" }, price: { base: 4000, promo: null },
+          availability: { status: "in_stock", available_to_sell: 60 }, price: { base: 4000, promo: null },
           codes: {}, media: [{ file: baseline.media[0]!.file, role: "main", position: 1 }] });
         expect(JSON.stringify(trial)).not.toMatch(/legacy\.example|source_url|"supplier"/);
+        const key = createUuidV7();
+        const input = { action: "reserve", delivery: "pickup", items: [
+          { productId: baseline.id, unitPrice: 400000, quantity: 60 }] };
+        await expect(reserveShowcaseOrder(tx, f.principal, createUuidV7(), { ...input,
+          items: [...input.items, { productId: "at-99999999", unitPrice: 1, quantity: 1 }] })).rejects.toThrow();
+        expect((await storefrontShowcase(tx, f.store.key)).products[0]?.availability.available_to_sell).toBe(60);
+        const receipt = await reserveShowcaseOrder(tx, f.principal, key, input);
+        expect(receipt.body).toMatchObject({ status: "REQUESTED" });
+        expect((await reserveShowcaseOrder(tx, f.principal, key, input)).body).toEqual(receipt.body);
+        expect((await storefrontShowcase(tx, f.store.key)).products[0]?.availability).toEqual({ status: "out_of_stock", available_to_sell: 0 });
+        await expect(reserveShowcaseOrder(tx, f.principal, createUuidV7(), input)).rejects.toThrow();
+        const ledger = await tx.execute(sql`SELECT movement_type FROM stock_ledger WHERE reservation_id=${receipt.body.reservationId}`);
+        expect(ledger.rows).toEqual([{ movement_type: "RESERVE" }]);
+        await cancelStorefrontFulfillment(tx, f.principal, createUuidV7(), {
+          fulfillmentRequestId: receipt.body.fulfillmentRequestId, reason: "Fixture cancellation" });
+        expect((await storefrontShowcase(tx, f.store.key)).products[0]?.availability.available_to_sell).toBe(60);
         throw rollback;
       })
     ).rejects.toBe(rollback);
