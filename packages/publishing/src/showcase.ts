@@ -125,7 +125,15 @@ export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externa
       FROM catalog_review_photo_links link
       JOIN catalog_review_photos ph ON ph.id=link.photo_id AND ph.batch_id=link.batch_id
       WHERE link.product_id=v.review_id AND ph.source_url NOT LIKE 'review:%'
-        AND ph.asset_key ~ '^[a-f0-9]{16} ? sql`WHERE v.external_id IN (${sql.join(externalIds.map(id => sql`${id}`), sql`, `)})` : sql``}
+        AND ph.asset_key ~ '^[a-f0-9]{16}$'
+        AND NOT EXISTS (
+          SELECT 1 FROM catalog_review_photo_work w JOIN catalog_review_photo_test_resets r
+          ON r.product_id=w.product_id AND r.actor_id=w.actor_id
+          WHERE w.product_id=link.product_id AND w.photo_id=link.photo_id
+            AND w.kind IN ('UPLOAD','ACCEPT') AND w.created_at<=r.cutoff_at
+        )
+    ) review_photos ON v.approved_fields ? 'photos'
+    ${externalIds ? sql`WHERE v.external_id IN (${sql.join(externalIds.map(id => sql`${id}`), sql`, `)})` : sql``}
     ORDER BY v.external_id`);
   const terms = await getCanonicalConfidentialTerms(tx);
   return rows.rows.map(row => {
@@ -154,48 +162,6 @@ export async function storefrontShowcase(db: DbExecutor, authenticatedStoreKey: 
     const products = rows.flatMap(row => row.product ? [row.product] : []);
     const visibleIds = new Set(products.map(product => product.id));
     for (const product of products) product.editorial_links = product.editorial_links.filter(link => visibleIds.has(link.product_id));
-    const generated = rows.reduce((latest,row) => Math.max(latest, new Date(row.changed_at).getTime()),
-      new Date(source.created_at).getTime());
-    return { schema_version, generated_at: new Date(generated).toISOString(),
-      source: { kind: "khidi_api", mode: "showcase", orders: "staff_reservation" }, categories, product_types, brands,
-      attribute_vocabulary, spec_vocabulary, quality_issue_labels, products };
-  }, { isolationLevel: "repeatable read", accessMode: "read only" });
-}
-
-        AND NOT EXISTS (
-          SELECT 1 FROM catalog_review_photo_work w JOIN catalog_review_photo_test_resets r
-          ON r.product_id=w.product_id AND r.actor_id=w.actor_id
-          WHERE w.product_id=link.product_id AND w.photo_id=link.photo_id
-            AND w.kind IN ('UPLOAD','ACCEPT') AND w.created_at<=r.cutoff_at
-        )
-    ) review_photos ON v.approved_fields ? 'photos'
-    ${externalIds ? sql`WHERE v.external_id IN (${sql.join(externalIds.map(id => sql`${id}`), sql`, `)})` : sql``}
-    ORDER BY v.external_id`);
-  const terms = await getCanonicalConfidentialTerms(tx);
-  return rows.rows.map(row => {
-    // Only a never-priced pilot item may inherit the imported historical amount.
-    // A withdrawal is an explicit decision and must never revive that amount.
-    const basePrice = row.price_id === null ? row.baseline.price.base
-      : row.price_kind === "SET" && row.price_currency === "GEL" && (row.price_minor ?? 0) > 0
-        ? row.price_minor! / 100 : null;
-    return { ...row, product: row.eligible
-      ? projectShowcaseProduct(row.baseline, row.approved_fields, terms, row.available, basePrice) : null };
-  });
-}
-
-export async function storefrontShowcase(db: DbExecutor, authenticatedStoreKey: string) {
-  if (!authenticatedStoreKey || process.env.KHIDI_SHOWCASE_STOREFRONT_KEY !== authenticatedStoreKey) {
-    throw new AppError("NOT_FOUND", "Showcase unavailable.");
-  }
-  return db.transaction(async tx => {
-    const source = (await tx.execute<{ metadata: CatalogMetadata; created_at: string }>(
-      sql`SELECT metadata, created_at FROM catalog_v1_source`
-    )).rows[0];
-    if (!source) throw new AppError("PRECONDITION_FAILED", "Catalog source has not been imported.");
-    const rows = await readShowcaseRows(tx, authenticatedStoreKey);
-    const { schema_version, categories, product_types, brands, attribute_vocabulary,
-      spec_vocabulary, quality_issue_labels } = source.metadata;
-    const products = rows.flatMap(row => row.product ? [row.product] : []);
     const generated = rows.reduce((latest,row) => Math.max(latest, new Date(row.changed_at).getTime()),
       new Date(source.created_at).getTime());
     return { schema_version, generated_at: new Date(generated).toISOString(),
