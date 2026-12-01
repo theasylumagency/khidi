@@ -53,9 +53,9 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
           name: "Sample motor",
           slug: "sample-motor", legacy_wp_id: wp, category: "AGRI_MACHINERY", product_type: "MOTOBLOCK",
           brand: null, model: null, subtitle: null, visible: true, attributes: {}, specs: [], features: [],
-          description: "private baseline",
+          description: "private baseline", relations: [],
           price: { base: 4000 },
-          media: [{ file: "originals/abcdefabcdef1234_motor.jpg", role: "main", position: 1, source_url: "https://legacy.example/private.jpg" }],
+          media: [{ file: "originals/abcdefabcdef1234_motor.jpg", role: "main" as const, position: 1, source_url: "https://legacy.example/private.jpg" }],
           codes: { supplier: "private" },
           data_quality: { score: 80, issues: [] }
         };
@@ -65,7 +65,7 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         const legacyBaseline = { ...baseline, id: "at-" + (wp + 1), legacy_wp_id: wp + 1, slug: "legacy-motor",
           subtitle: "Old number", specs: [{ key: "power_hp", label: "სიმძლავრე", value: "5", num: 5, unit: "hp" }],
           attributes: { shaft: "old" }, features: ["Old feature"],
-          media: [baseline.media[0]!, { ...baseline.media[0]!, file: "originals/1111222233334444_second.jpg", role: "gallery", position: 2 }] };
+          media: [baseline.media[0]!, { ...baseline.media[0]!, file: "originals/1111222233334444_second.jpg", role: "gallery" as const, position: 2 }] };
         await tx.execute(sql`INSERT INTO catalog_v1_items VALUES (${legacyBaseline.id},${wp + 1},${legacyOnly.sku.id},${src},${JSON.stringify(legacyBaseline)}::jsonb)`);
         const review = createUuidV7(), firstPhoto = createUuidV7(), secondPhoto = createUuidV7();
         await tx.execute(sql`INSERT INTO catalog_legacy_products(id,batch_id,wordpress_id,source_status,baseline,review_source)
@@ -163,10 +163,12 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         expect(JSON.stringify(reviewed)).not.toContain(firstPhoto);
         expect(JSON.stringify(reviewed)).not.toContain(secondPhoto);
         expect(JSON.stringify(reviewed.specs)).not.toContain('"num"');
-        const pending = projectShowcaseProduct(legacyBaseline as Parameters<typeof projectShowcaseProduct>[0],
+        const pending = projectShowcaseProduct(legacyBaseline,
           { photos: [secondPhoto] }, [], null);
-        expect(pending).toMatchObject({ photo_selection_pending: true, media: [{file: legacyBaseline.media[0]!.file, role:"main"}] });
-        const removed = projectShowcaseProduct(legacyBaseline as Parameters<typeof projectShowcaseProduct>[0],
+        expect(pending?.photo_selection_pending).toBe(true);
+        expect(pending?.media).toHaveLength(2);
+        expect(pending?.media[0]).toMatchObject({file: legacyBaseline.media[0]!.file, role:"main"});
+        const removed = projectShowcaseProduct(legacyBaseline,
           { facts: [], kit: [], links: [], photos: [] }, [], null);
         expect(removed).toMatchObject({ specs: [], features: [], attributes: {}, kit: [], editorial_links: [], media: [], photo_selection_pending: false });
         await tx.execute(sql`UPDATE skus SET lifecycle_state='INTAKE', reverification_required=false WHERE id=${f.sku.id}`);
