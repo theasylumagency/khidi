@@ -4,20 +4,25 @@ import { useRouter } from "next/navigation";
 import { t } from "@khidi/i18n";
 import { createUuidV7 } from "@khidi/shared/uuid";
 import type { listPendingPairings } from "@khidi/auth";
+import { AuthDialog } from "./auth-dialog.tsx";
+import { StrongReauthentication } from "./strong-reauthentication.tsx";
 
 type Application = Awaited<ReturnType<typeof listPendingPairings>>[number];
 
-export function StorefrontPairing({ stores, pending }: {
-  stores: { id: string; name: string; domain: string }[]; pending: Application[];
+export function StorefrontPairing({ stores, pending, sharedDevice }: {
+  stores: { id: string; name: string; domain: string }[]; pending: Application[]; sharedDevice: boolean;
 }) {
   const router = useRouter();
   const [target, setTarget] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [needsReauth, setNeedsReauth] = useState(false);
+  const trigger = useRef<HTMLElement | null>(null);
   const last = useRef<{ payload: string; key: string } | null>(null);
 
-  async function submit(command: Record<string, unknown>) {
+  async function submit(command: Record<string, unknown>, submitter: HTMLElement | null) {
+    trigger.current = submitter;
     const payload = JSON.stringify(command);
     if (last.current?.payload !== payload) last.current = { payload, key: createUuidV7() };
     setBusy(true); setMessage(""); setCode("");
@@ -26,9 +31,13 @@ export function StorefrontPairing({ stores, pending }: {
         headers: { "Content-Type": "application/json", "Idempotency-Key": last.current.key }, body: payload });
       const body = await response.json();
       if (!response.ok) {
+        if (response.status === 428 && body.code === "RECENT_AUTH_REQUIRED") {
+          setNeedsReauth(true);
+          return;
+        }
         const reason = body.blockedReason;
         setMessage(reason === "PAIRING_IDENTITY" ? t("pairing.identity") : reason === "PAIRING_STALE" ? t("pairing.stale")
-          : reason === "PAIRING_VAT" ? t("pairing.vat") : body.code === "RECENT_AUTH_REQUIRED" ? t("pairing.reauth")
+          : reason === "PAIRING_VAT" ? t("pairing.vat")
           : body.error ?? t("scanning.error"));
         return;
       }
@@ -45,7 +54,7 @@ export function StorefrontPairing({ stores, pending }: {
 
   return <section className="hub-panel pricing">
     <h2>{t("pairing.invite")}</h2>
-    <form onSubmit={event => { event.preventDefault(); void submit({ action: "INVITE", ...(target ? { targetStorefrontId: target } : {}) }); }}>
+    <form onSubmit={event => { event.preventDefault(); void submit({ action: "INVITE", ...(target ? { targetStorefrontId: target } : {}) }, (event.nativeEvent as SubmitEvent).submitter); }}>
       <fieldset disabled={busy}><label>{t("pairing.store")} <select value={target} onChange={e => { setTarget(e.target.value); setCode(""); setMessage(""); }}>
         <option value="">{t("pairing.new")}</option>
         {stores.map(s => <option key={s.id} value={s.id}>{t("pairing.reconnect")} · {s.name} ({s.domain})</option>)}
@@ -53,13 +62,21 @@ export function StorefrontPairing({ stores, pending }: {
     </form>
     {code && <p>{t("pairing.code")} <strong><code>{code}</code></strong></p>}
     <p role="status">{message}</p>
+    {needsReauth && <AuthDialog title={t("ui.storefronts")} description={t("pairing.reauth")}
+      returnFocus={trigger} onClose={() => setNeedsReauth(false)}>
+      <StrongReauthentication sharedDevice={sharedDevice} onSuccess={() => {
+        setNeedsReauth(false);
+        setMessage(t("passkey.reauth_done"));
+      }} />
+      <button type="button" onClick={() => setNeedsReauth(false)}>{t("auth.cancel")}</button>
+    </AuthDialog>}
     <h2>{t("pairing.pending")}</h2>
     <button type="button" onClick={() => router.refresh()}>{t("pairing.refresh")}</button>
     {!pending.length && <p>{t("pairing.empty")}</p>}
     {pending.map(({ id, manifest, existingSeller, existingVat, targetStorefrontId }) => manifest && <form key={id} onSubmit={e => {
       e.preventDefault();
       const vat = new FormData(e.currentTarget).get("vat");
-      void submit({ action: "APPROVE", id, ...(vat ? { pricesIncludeVat: vat === "yes" } : {}) });
+      void submit({ action: "APPROVE", id, ...(vat ? { pricesIncludeVat: vat === "yes" } : {}) }, (e.nativeEvent as SubmitEvent).submitter);
     }}><fieldset disabled={busy}>
       <legend>{manifest.name} · {manifest.domain}</legend>
       {targetStorefrontId && <p>{t("pairing.reconnect")} · {stores.find(s => s.id === targetStorefrontId)?.domain}</p>}
@@ -69,7 +86,7 @@ export function StorefrontPairing({ stores, pending }: {
         : <><p>{t("pairing.new_seller")}</p><label>{t("pairing.vat")} <select required defaultValue="" name="vat">
           <option value="" disabled>{t("pairing.choose")}</option><option value="yes">{t("pairing.vat_in")}</option>
           <option value="no">{t("pairing.vat_out")}</option></select></label></>}
-      <button>{t("pairing.approve")}</button> <button type="button" onClick={() => void submit({ action: "REJECT", id })}>{t("pairing.reject")}</button>
+      <button>{t("pairing.approve")}</button> <button type="button" onClick={e => void submit({ action: "REJECT", id }, e.currentTarget)}>{t("pairing.reject")}</button>
     </fieldset></form>)}
   </section>;
 }
