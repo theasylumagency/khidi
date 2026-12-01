@@ -3,7 +3,8 @@ import type { DbExecutor } from "@khidi/db";
 import { findConfidentialPhrase, getCanonicalConfidentialTerms, isPublicCanonicalText } from "@khidi/products";
 import type { CatalogMetadata, LegacyCatalogProduct, ReviewedFields } from "@khidi/products/catalog-v1";
 import { AppError } from "@khidi/shared";
-import { getMediaStorage, type MediaStorage } from "@khidi/media";
+import { getMediaStorage } from "@khidi/media";
+import type { MediaStorage } from "@khidi/media/storage";
 
 type Baseline = Omit<LegacyCatalogProduct, "media" | "specs"> & {
   price: { base: number | null };
