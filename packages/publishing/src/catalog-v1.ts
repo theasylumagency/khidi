@@ -90,9 +90,11 @@ export async function storefrontCatalogV1(db: DbExecutor, storeId: string) {
       v.baseline->'data_quality' AS quality,v.approved_fields
       FROM storefront_listings l JOIN skus s ON s.id=l.sku_id
       LEFT JOIN catalog_v1_editorial v ON v.sku_id=s.id
+      LEFT JOIN catalog_feedback_entries f ON f.id=v.submission_id
       JOIN product_types pt ON pt.id=s.product_type_id JOIN categories c ON c.id=s.category_id
       WHERE l.storefront_id=${storeId} AND l.enabled AND s.lifecycle_state='READY'
         AND pt.active AND NOT c.is_unclassified
+        AND (f.response->>'assortment') IS DISTINCT FROM 'DISCONTINUED'
       ORDER BY v.external_id NULLS LAST,s.id`);
       const products = [];
       for (const row of rows.rows) {
