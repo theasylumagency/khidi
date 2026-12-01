@@ -7,11 +7,14 @@ import { createUuidV7 } from "@khidi/shared";
 import { reservationFixture } from "../../reservations/src/reservation.test-fixture.ts";
 import { storefrontShowcase } from "./showcase.ts";
 import { storefrontCatalogV1 } from "./catalog-v1.ts";
+import { setPrice, withdrawPrice } from "../../pricing/src/index.ts";
 
 it("exports a stable catalog v1 with only published own-store fields and prices", async () => {
   const f = await reservationFixture(),
     connection = connectMigratorDatabase(),
     rollback = new Error("rollback catalog API fixture");
+  const legacyOnly = await f.extraSku();
+  await setPrice(f.db, f.actor, { skuId: legacyOnly.sku.id, storefrontId: f.stores[1]!.id, basePriceMinor: 77700 });
   try {
     await expect(
       connection.db.transaction(async (tx) => {
@@ -55,6 +58,8 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         await tx.execute(
           sql`INSERT INTO catalog_v1_items VALUES (${baseline.id},${wp},${f.sku.id},${src},${JSON.stringify(baseline)}::jsonb)`
         );
+        const legacyBaseline = { ...baseline, id: "at-" + (wp + 1), legacy_wp_id: wp + 1, slug: "legacy-motor" };
+        await tx.execute(sql`INSERT INTO catalog_v1_items VALUES (${legacyBaseline.id},${wp + 1},${legacyOnly.sku.id},${src},${JSON.stringify(legacyBaseline)}::jsonb)`);
         await tx.execute(sql`UPDATE skus SET product_type_id=(SELECT id FROM product_types WHERE key='MOTOBLOCK'),
       category_id=(SELECT id FROM categories WHERE key='AGRI_MACHINERY') WHERE id=${f.sku.id}`);
         await tx.execute(sql`INSERT INTO image_master_versions
@@ -95,22 +100,30 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         await expect(storefrontShowcase(tx, f.stores[1]!.key)).rejects.toMatchObject({ code: "NOT_FOUND" });
         const trial = await storefrontShowcase(tx, f.store.key);
         expect(trial.source).toEqual({ kind: "khidi_api", mode: "showcase", orders: "staff_reservation" });
-        expect(trial.products).toHaveLength(1);
+        expect(trial.products).toHaveLength(2);
         expect(trial.products[0]).toMatchObject({ id: baseline.id, name: baseline.name, slug: baseline.slug,
-          availability: { status: "in_stock", available_to_sell: 60 }, price: { base: 4000, promo: null },
+          availability: { status: "in_stock", available_to_sell: 60 }, price: { base: 100, promo: null },
           codes: {}, media: [{ file: baseline.media[0]!.file, role: "main", position: 1 }] });
         expect(JSON.stringify(trial)).not.toMatch(/legacy\.example|source_url|"supplier"/);
+        expect(trial.products.find(p => p.id === legacyBaseline.id)?.price.base).toBe(4000);
         await tx.execute(sql`UPDATE skus SET lifecycle_state='INTAKE', reverification_required=false WHERE id=${f.sku.id}`);
         await tx.execute(sql`UPDATE accounting_mappings SET active=false WHERE sku_id=${f.sku.id}`);
         expect((await storefrontCatalogV1(tx, f.store.id)).products).toHaveLength(0);
+        const change = { skuId: f.sku.id, storefrontId: f.store.id };
+        const updatedPrice = (await setPrice(tx, f.actor, { ...change, basePriceMinor: 12500 })).rows[0]!;
+        expect((await storefrontShowcase(tx, f.store.key)).products[0]?.price.base).toBe(125);
         const key = createUuidV7();
         const input = { action: "reserve", confirmBy: new Date(Date.now() + 600000).toISOString(), delivery: "pickup", items: [
-          { productId: baseline.id, unitPrice: 400000, quantity: 60 }] };
+          { productId: baseline.id, unitPrice: 12500, quantity: 60 }] };
+        await expect(reserveShowcaseOrder(tx, f.principal, createUuidV7(), { ...input,
+          items: [{ ...input.items[0]!, unitPrice: 10000 }] })).rejects.toThrow();
         await expect(reserveShowcaseOrder(tx, f.principal, createUuidV7(), { ...input,
           items: [...input.items, { productId: "at-99999999", unitPrice: 1, quantity: 1 }] })).rejects.toThrow();
         expect((await storefrontShowcase(tx, f.store.key)).products[0]?.availability.available_to_sell).toBe(60);
         const receipt = await reserveShowcaseOrder(tx, f.principal, key, input);
         expect(receipt.body).toMatchObject({ status: "REQUESTED" });
+        const priceSnapshot = await tx.execute(sql`SELECT base_price_id, base_price_minor::int, vat_included FROM reservation_items WHERE reservation_id=${receipt.body.reservationId}`);
+        expect(priceSnapshot.rows).toEqual([{ base_price_id: updatedPrice.id, base_price_minor: 12500, vat_included: updatedPrice.vatIncluded }]);
         expect((await reserveShowcaseOrder(tx, f.principal, key, input)).body).toEqual(receipt.body);
         expect((await storefrontShowcase(tx, f.store.key)).products[0]?.availability).toEqual({ status: "out_of_stock", available_to_sell: 0 });
         await expect(reserveShowcaseOrder(tx, f.principal, createUuidV7(), input)).rejects.toThrow();
@@ -137,6 +150,11 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
           (${createUuidV7()},${timed.body.reservationId},${past})`);
         expect((await expireDueShowcaseReservations(tx, f.principal)).checked).toBe(1);
         expect((await expireDueShowcaseReservations(tx, f.principal)).checked).toBe(0);
+        expect((await storefrontShowcase(tx, f.store.key)).products[0]?.availability.available_to_sell).toBe(59);
+        await withdrawPrice(tx, f.actor, change, "Pause sales for review");
+        expect((await storefrontShowcase(tx, f.store.key)).products[0]?.price.base).toBeNull();
+        await expect(reserveShowcaseOrder(tx, f.principal, createUuidV7(), { ...input,
+          items: [{ ...input.items[0]!, quantity: 1 }] })).rejects.toThrow();
         expect((await storefrontShowcase(tx, f.store.key)).products[0]?.availability.available_to_sell).toBe(59);
         throw rollback;
       })
