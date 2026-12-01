@@ -7,6 +7,7 @@ import { requirePageAuth } from "../../lib/session.ts";
 import { InventoryWorkspace } from "../../components/inventory-workspace.tsx";
 import { InventoryAdvanced } from "../../components/inventory-advanced.tsx";
 import { InventoryReplenishment } from "../../components/inventory-replenishment.tsx";
+import { LinkTabs } from "../../components/ui/index.ts";
 
 export const dynamic="force-dynamic";
 export default async function InventoryPage({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}) {
@@ -20,10 +21,12 @@ export default async function InventoryPage({searchParams}:{searchParams:Promise
   const workspace=await listInventoryWorkspace(db,actor,store.id);
   const entities=principal.role==="ADMIN"?await db.query.legalEntities.findMany():[];
   const advancedBalances=principal.role==="ADMIN"?await getAdvancedInventoryBalances(db,actor):{pools:[],assigned:[]};
-  return <section className="hub-panel hub-stack">
-    <h1>{t("inventory.title")}</h1>
-    <form className="hub-form-row"><label>{t("inventory.store")} <select name="storefrontId" defaultValue={store.id}>{stores.map((s)=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label> <button>{t("inventory.confirm")}</button></form>
-    {workspace.pool?<><p>{t("inventory.pool")}: {workspace.pool.name}</p><InventoryWorkspace key={store.id+":"+(typeof query.skuId==="string"?query.skuId:"")} initialSearch={workspace.rows.find((r)=>r.skuId===query.skuId)?.code} storefrontId={store.id} rows={workspace.rows} requests={actions.requests.map((r)=>({id:r.request.id,allocationId:r.allocation.id,status:r.request.status}))}/></>:<p>{t("inventory.pool_prompt")}</p>}
+  return <section className="stock-page">
+    <header className="stock-page-head">
+      <div><h1>{t("stock.title")}</h1><p>{t("stock.lead")}</p></div>
+      {stores.length>1?<LinkTabs label={t("inventory.store")} current={store.id} items={stores.map((s)=>({key:s.id,label:s.name,href:`/inventory?storefrontId=${s.id}`}))}/>:null}
+    </header>
+    {workspace.pool?<><p className="k-muted" style={{margin:0}}>{t("stock.pool").replace("{name}",workspace.pool.name)}</p><InventoryWorkspace key={store.id+":"+(typeof query.skuId==="string"?query.skuId:"")} initialSearch={workspace.rows.find((r)=>r.skuId===query.skuId)?.code} storefrontId={store.id} rows={workspace.rows} requests={actions.requests.map((r)=>({id:r.request.id,allocationId:r.allocation.id,status:r.request.status}))}/></>:<p className="k-empty">{t("inventory.pool_prompt")}</p>}
     <InventoryReplenishment requests={actions.requests.filter((r)=>r.allocation.storefrontId===store.id).map((r)=>({id:r.request.id,skuId:r.allocation.skuId,storefrontId:r.allocation.storefrontId,code:r.code,storeName:r.storeName,quantity:r.request.requestedQuantity,status:r.request.status}))}/>
     {principal.role==="ADMIN"?<InventoryAdvanced storefrontId={store.id} configured={!!store.availabilityPoolId} balances={advancedBalances} pools={pools.filter((p)=>p.active).map((p)=>({id:p.id,name:p.name}))}
       stores={allStores.map((s)=>({id:s.id,name:s.name}))} entities={entities.filter((e)=>e.active).map((e)=>({id:e.id,name:e.legalName}))} products={workspace.rows.map((p)=>({id:p.skuId,name:p.code+" · "+p.name}))}/>:null}
