@@ -3,6 +3,8 @@ name: Storefront pairing verification
 on:
   pull_request:
     paths:
+      - 'packages/publishing/src/showcase*'
+      - 'apps/hub/src/lib/storefront-api*'
       - '**/*pairing*'
       - '**/pairing/**'
       - 'apps/hub/src/app/storefronts/**'
@@ -47,6 +49,7 @@ jobs:
           PGHOST: 127.0.0.1
           PGPORT: '5435'
       - run: corepack pnpm typecheck
+      - run: corepack pnpm check:boundaries
       - run: corepack pnpm lint
       - run: corepack pnpm test --reporter=dot
       - run: corepack pnpm build
