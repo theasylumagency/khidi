@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { reserveShowcaseOrder } from "../../fulfillment/src/workflow.ts";
+import { confirmFulfillmentUnit, handoverOrder, reserveShowcaseOrder } from "../../fulfillment/src/workflow.ts";
 import { cancelStorefrontFulfillment } from "../../fulfillment/src/storefront-api.ts";
 import { sql } from "drizzle-orm";
 import { connectMigratorDatabase } from "@khidi/db";
@@ -100,6 +100,9 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
           availability: { status: "in_stock", available_to_sell: 60 }, price: { base: 4000, promo: null },
           codes: {}, media: [{ file: baseline.media[0]!.file, role: "main", position: 1 }] });
         expect(JSON.stringify(trial)).not.toMatch(/legacy\.example|source_url|"supplier"/);
+        await tx.execute(sql`UPDATE skus SET lifecycle_state='INTAKE', reverification_required=false WHERE id=${f.sku.id}`);
+        await tx.execute(sql`UPDATE accounting_mappings SET active=false WHERE sku_id=${f.sku.id}`);
+        expect((await storefrontCatalogV1(tx, f.store.id)).products).toHaveLength(0);
         const key = createUuidV7();
         const input = { action: "reserve", confirmBy: new Date(Date.now() + 600000).toISOString(), delivery: "pickup", items: [
           { productId: baseline.id, unitPrice: 400000, quantity: 60 }] };
@@ -116,6 +119,17 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         await cancelStorefrontFulfillment(tx, f.principal, createUuidV7(), {
           fulfillmentRequestId: receipt.body.fulfillmentRequestId, reason: "Fixture cancellation" });
         expect((await storefrontShowcase(tx, f.store.key)).products[0]?.availability.available_to_sell).toBe(60);
+        const single = await reserveShowcaseOrder(tx, f.principal, createUuidV7(), { ...input,
+          items: [{ ...input.items[0], quantity: 1 }] });
+        const staff = { type: "USER" as const, userId: f.actor.userId! };
+        const requestId = single.body.fulfillmentRequestId!;
+        const line = await tx.execute<{id: string}>(sql`SELECT id FROM fulfillment_request_lines WHERE fulfillment_request_id=${requestId}`);
+        await confirmFulfillmentUnit(tx, staff, createUuidV7(), { fulfillmentRequestId: requestId,
+          lineId: line.rows[0]!.id, action: "PICK", confirmation: { method: "MANUAL", reason: "Fixture inspection" } });
+        await expect(handoverOrder(tx, staff, createUuidV7(), { fulfillmentRequestId: requestId })).rejects.toThrow();
+        await tx.execute(sql`UPDATE accounting_mappings SET active=true WHERE sku_id=${f.sku.id}`);
+        const handover = await handoverOrder(tx, staff, createUuidV7(), { fulfillmentRequestId: requestId });
+        expect(handover.body).toMatchObject({ status: "HANDED_OVER", confirmation: "MANUAL" });
         throw rollback;
       })
     ).rejects.toBe(rollback);
