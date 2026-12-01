@@ -58,7 +58,7 @@ export const PRICE_DESK_LABELS = {
   "prices.vat_included_short": "დღგ-ს ჩათვლით",
   "prices.vat_excluded_short": "დღგ-ს გარეშე",
   "prices.vat": "დღგ",
-  "prices.vat_keep": "უცვლელი",
+  "prices.vat_policy": "კომპანიის წესით",
   "prices.panel_title": "ფასები მაღაზიების მიხედვით",
   "prices.panel_all": "ყველა ფასი",
   "prices.panel_no_stores": "მაღაზია ჯერ არ არის დამატებული.",
