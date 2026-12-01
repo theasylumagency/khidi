@@ -28,11 +28,11 @@ export default async function StorefrontsPage() {
         <TableScroll><table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem" }}>
           <thead>
             <tr style={{ borderBottom: "2px solid #cbd5e1", textAlign: "left" }}>
-              <th style={{ padding: "0.75rem" }}>კოდი (Key)</th>
+              <th style={{ padding: "0.75rem" }}>კოდი</th>
               <th style={{ padding: "0.75rem" }}>დასახელება</th>
               <th style={{ padding: "0.75rem" }}>დომენი</th>
               <th style={{ padding: "0.75rem" }}>გამყიდველი იურ. პირი</th>
-              <th style={{ padding: "0.75rem" }}>Media Base URL (§4.3)</th>
+              <th style={{ padding: "0.75rem" }}>სურათების მისამართი</th>
               <th style={{ padding: "0.75rem" }}>TTL პოლიტიკა (CARD / COD)</th>
             </tr>
           </thead>

@@ -81,7 +81,7 @@ export function ProductCreateForm({
       }}
     >
       <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.8rem", fontWeight: 600 }}>
-        პროდუქტის ტიპი (§5.8)
+        პროდუქტის ტიპი
         <select
           value={productTypeId}
           onChange={(e) => setProductTypeId(e.target.value)}
@@ -132,7 +132,7 @@ export function ProductCreateForm({
       </label>
 
       <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.8rem", fontWeight: 600 }}>
-        განმასხვავებელი (KA, §5.10)
+        განმასხვავებელი
         <input
           value={keyDifferentiatorKa}
           onChange={(e) => setKeyDifferentiatorKa(e.target.value)}
@@ -162,7 +162,7 @@ export function ProductCreateForm({
       </label>
 
       <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.8rem", fontWeight: 600 }}>
-        სიმძლავრე (§5.6, მაგ. 9 HP → 6.62 kW)
+        სიმძლავრე (მაგ. 9 HP → 6.62 kW)
         <input
           value={power}
           onChange={(e) => setPower(e.target.value)}
@@ -238,7 +238,7 @@ export function ProductCreateForm({
           fontSize: "0.85rem"
         }}
       >
-        {loading ? "იქმნება..." : "+ ახალი SKU (INTAKE, slug=NULL [C8])"}
+        {loading ? "იქმნება..." : "+ პროდუქტის დამატება"}
       </button>
 
       {error && (

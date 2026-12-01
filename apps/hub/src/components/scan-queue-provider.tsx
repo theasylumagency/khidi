@@ -166,15 +166,18 @@ export function ScanQueueProvider({ user, children }: {
     await controller.store.cacheIdentifiers(userId, taskId, entries);
   }
   const own = pending.find((row) => row.userId === userId);
+  // The status strip appears only when something is queued, blocked or needs attention.
+  const queueNeedsAttention = !!(own?.count || own?.blocked || photos.length || photoReports.length || pending.some((row) => row.userId !== userId)
+    || usage?.warning || lastDelivery?.result.reviewReason || discardReports || blocked.length || storageError || sessionChanged);
   return <QueueContext.Provider value={{ ready: ready && !sessionChanged, enqueue, lastDelivery, photos: photos.filter((photo) => photo.userId === userId),photoReports:photoReports.filter(report=>report.userId===userId), photoVersion, usage, photoReceipts, enqueuePhoto, enqueueAttention, cacheTask,
     duplicate: async (taskId, value) => photoQueue.current && userId ? photoQueue.current.store.duplicate(userId, taskId, value) : null,
     checkStorage: async () => setUsage(await storageUsage(navigator.storage, 0, true)) }}>
-    {user ? <aside aria-live="polite" className="scan-queue-status">
+    {user && queueNeedsAttention ? <aside aria-live="polite" className="scan-queue-status">
       <span>{t("scanning.pending")}: {own?.count ?? 0}</span>
       <span> · {t("media.pending_photos")}: {photos.filter((photo) => photo.userId === userId).length}</span>
       {photoReports.filter((report) => report.userId === userId).length ? <p>{t("media.pending_photo_reports")}: {photoReports.filter((report) => report.userId === userId).length}</p> : null}
       {[...new Set(photoReports.filter((report) => report.userId !== userId).map((report) => report.userId))].map((owner) => <p key={`report:${owner}`}>{t("media.waiting_for_reports").replace("{name}", formatStaffName(photoReports.find((report) => report.userId === owner)!.userName)).replace("{count}", String(photoReports.filter((report) => report.userId === owner).length))}</p>)}
-      {usage ? <p>{t("media.storage_used").replace("{used}", (usage.used / 1048576).toFixed(1)).replace("{quota}", usage.quota ? (usage.quota / 1048576).toFixed(0) : "—")}</p> : null}
+      {usage?.warning ? <p>{t("media.storage_used").replace("{used}", (usage.used / 1048576).toFixed(1)).replace("{quota}", usage.quota ? (usage.quota / 1048576).toFixed(0) : "—")}</p> : null}
       {usage?.warning ? <p role="alert">{t(usage.blocked ? "media.quota_blocked" : "media.quota_warning")}</p> : null}
       {[...new Set(photos.filter((photo) => photo.userId !== userId).map((photo) => photo.userId))].map((owner) => <p key={owner}>{t("media.waiting_for_photos").replace("{name}", formatStaffName(photos.find((photo) => photo.userId === owner)!.userName)).replace("{count}", String(photos.filter((photo) => photo.userId === owner).length))}</p>)}
       {pending.filter((row) => row.userId !== userId).map((row) => <p key={row.userId}>{t("scanning.waiting_for").replace("{name}", formatStaffName(row.userName)).replace("{count}", String(row.count))}</p>)}
