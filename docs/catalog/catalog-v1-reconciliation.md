@@ -104,3 +104,39 @@ SELECT round_no, count(*) AS cards,
 FROM cards GROUP BY round_no ORDER BY round_no;
 ROLLBACK;
 ```
+
+
+### Selected Review photo delivery (stage 3C)
+
+A submitted, confirmed selection which is entirely matched to existing local
+originals continues to use those originals. If any selected asset is new or
+edited, the showcase response retains the fallback media and returns an ordered
+`reviewed_gallery` plan for the complete selection. Each item is named
+`reviewed/<sha256>.webp`; illustrative and AI-edited imagery retains its editorial
+provenance. The digest describes the metadata-free Review preview (up to 960 px
+on either side), not the private raw original or a canonical media publication.
+
+The paired store retrieves each planned image with the same existing API key:
+
+`GET /api/v1/storefront/{store}/showcase?product=at-123&photo=<sha256>`
+
+Exactly those two query parameters are required for an image request. The same
+host isolation, credential scope and rate limit apply. Every request rechecks
+the mapped visible product, submitted field, selected product-local gallery link,
+test-reset exclusion and the exact digest. Hidden/archived/discontinued products,
+unselected images, reference uploads and other stores cannot obtain bytes through
+this route. Storage verifies the stored version and SHA-256 before returning the
+bounded WebP preview with private/no-store headers. No raw image, object key,
+internal review UUID or storage URL is exported. No new proxy path is required.
+
+The receiver keeps its old gallery until every selected file is locally validated;
+a partial failure must not prevent updates to text, prices or stock. The plan
+does not change canonical READY, evidence, image verification, orders or stock.
+An explicitly empty selection still removes the gallery. The public gallery
+remains editorial material rather than evidence of fit or identity.
+
+Deployment: apply the Hub release first, then deploy the paired receiver and its
+separate persistent reviewed-media volume. The existing webhook/periodic refresh
+automatically catches up; no migrations, replay, new credentials or review
+submissions are required. Inspect pending galleries and verify actual local files
+and rendered images before accepting the stage.
