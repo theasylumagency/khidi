@@ -34,6 +34,7 @@ export async function pilotCatalogEventTarget(db:DbExecutor,event:Event,ids:stri
   return mapped.rows.length ? store.id : null;
 }
 export async function projectWebhook(db:DbExecutor,event:Event,storefrontId:string) {
+  if(event.storefrontId && event.storefrontId!==storefrontId)return null;
   let data:Record<string,unknown>|null=null;
   if(event.aggregateType==="fulfillment_request") {
     const [r]=await db.select().from(fulfillmentRequests).where(and(eq(fulfillmentRequests.id,event.aggregateId),eq(fulfillmentRequests.storefrontId,storefrontId)));
