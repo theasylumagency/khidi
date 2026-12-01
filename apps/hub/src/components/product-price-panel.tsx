@@ -16,13 +16,12 @@ export interface ProductPriceStore {
 }
 
 /** Every storefront's current price for one product, with an in-place edit that goes through the same preview as the price desk. */
-export function ProductPricePanel({ skuId, productName, stores, canEdit, admin, archived, history }: {
-  skuId: string; productName: string; stores: ProductPriceStore[]; canEdit: boolean; admin: boolean; archived: boolean; history?: ReactNode;
+export function ProductPricePanel({ skuId, productName, stores, canEdit, archived, history }: {
+  skuId: string; productName: string; stores: ProductPriceStore[]; canEdit: boolean; archived: boolean; history?: ReactNode;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState<string | null>(null);
   const [input, setInput] = useState("");
-  const [vat, setVat] = useState("");
   const [preview, setPreview] = useState<PricePreviewRow[] | null>(null);
   const [requestKey, setRequestKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -31,13 +30,13 @@ export function ProductPricePanel({ skuId, productName, stores, canEdit, admin, 
   const invalid = input.trim().length > 0 && amount === null;
 
   function startEdit(store: ProductPriceStore) {
-    setEditing(store.storefrontId); setInput(store.current ? priceInputValue(store.current.amount) : ""); setVat(""); setNotice(null);
+    setEditing(store.storefrontId); setInput(store.current ? priceInputValue(store.current.amount) : ""); setNotice(null);
   }
   async function review(store: ProductPriceStore, kind: "SET" | "WITHDRAWN") {
     setBusy(true); setNotice(null);
     try {
       const change = { skuId, storefrontId: store.storefrontId, kind, expectedPriceId: store.expectedPriceId,
-        ...(kind === "SET" ? { basePriceMinor: amount! } : {}), ...(kind === "SET" && vat ? { vatIncluded: vat === "true" } : {}) };
+        ...(kind === "SET" ? { basePriceMinor: amount! } : {}) };
       const body = await sendPriceRequest({ action: "preview", batch: { changes: [change], source: "MANUAL" } });
       setPreview(body.preview); setRequestKey(createUuidV7());
     } catch (error) { setNotice({ kind: "error", text: error instanceof Error ? error.message : t("prices.error") }); }
@@ -83,13 +82,7 @@ export function ProductPricePanel({ skuId, productName, stores, canEdit, admin, 
             <label className="k-field">{t("prices.col.new")} (₾)
               <input className="k-input" inputMode="decimal" autoFocus value={input} aria-invalid={invalid || undefined} onChange={(event) => setInput(event.target.value)} />
             </label>
-            {admin ? <label className="k-field">{t("prices.vat")}
-              <select className="k-select" value={vat} onChange={(event) => setVat(event.target.value)}>
-                <option value="">{t("prices.vat_keep")} ({t(vatShown ? "prices.vat_included_short" : "prices.vat_excluded_short")})</option>
-                <option value="true">{t("prices.vat_included_short")}</option>
-                <option value="false">{t("prices.vat_excluded_short")}</option>
-              </select>
-            </label> : null}
+            <span className="k-muted" style={{ alignSelf: "center" }}>{t(vatShown ? "prices.vat_included_short" : "prices.vat_excluded_short")} · {t("prices.vat_policy")}</span>
             <div className="k-actions">
               <button type="submit" className="k-btn k-btn--primary" disabled={busy || amount === null}>{t("prices.review")}</button>
               <button type="button" className="k-btn k-btn--secondary" disabled={busy} onClick={() => setEditing(null)}>{t("prices.cancel")}</button>

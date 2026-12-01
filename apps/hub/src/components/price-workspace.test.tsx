@@ -36,7 +36,7 @@ it("asks for a reason and an explicit confirmation before saving a large change 
 });
 
 it("lists every storefront on the product page, priced or not", () => {
-  const html = renderToStaticMarkup(<ProductPricePanel skuId="a" productName="A" canEdit admin archived={false} stores={[
+  const html = renderToStaticMarkup(<ProductPricePanel skuId="a" productName="A" canEdit archived={false} stores={[
     { storefrontId: "s1", name: "First", defaultVat: true, expectedPriceId: "p", current: { amount: 98050, vatIncluded: true, setAt: "2026-12-01T06:00:00.000Z", author: "George" } },
     { storefrontId: "s2", name: "Second", defaultVat: false, expectedPriceId: null, current: null }
   ]} />);
