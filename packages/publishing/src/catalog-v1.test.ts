@@ -84,7 +84,7 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
               id: baseline.id,
               name: "ნივთი",
               price: { currency: "GEL", base: 100, promo: null },
-              availability: { status: "in_stock" },
+              availability: { status: "in_stock", available_to_sell: 60 },
               media: [
                 {
                   width: 800,
