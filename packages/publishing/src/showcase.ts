@@ -4,6 +4,9 @@ import { findConfidentialPhrase, getCanonicalConfidentialTerms, isPublicCanonica
 import type { CatalogMetadata, LegacyCatalogProduct, ReviewedFields } from "@khidi/products/catalog-v1";
 import { AppError } from "@khidi/shared";
 import { getMediaStorage } from "@khidi/media";
+import { storefrontCatalogV1 } from "./catalog-v1.ts";
+import { readCanonicalActivations } from "./canonical-activation.ts";
+export { activateCanonical, canonicalActivationSchema, readCanonicalActivations, readCanonicalCandidate } from "./canonical-activation.ts";
 import type { MediaStorage } from "@khidi/media/storage";
 
 type Baseline = Omit<LegacyCatalogProduct, "media" | "specs"> & {
@@ -131,7 +134,9 @@ export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externa
       COALESCE(review_photos.asset_keys, '{}'::jsonb) AS photo_asset_keys,
       COALESCE(review_photos.previews, '{}'::jsonb) AS photo_previews,
       s.lifecycle_state <> 'ARCHIVED' AND v.baseline->'visible' = 'true'::jsonb
-      AND (f.response->>'assortment') IS DISTINCT FROM 'DISCONTINUED' AS eligible
+      AND (f.response->>'assortment') IS DISTINCT FROM 'DISCONTINUED'
+      AND NOT EXISTS (SELECT 1 FROM storefront_canonical_activations ca
+        WHERE ca.storefront_id=st.id AND ca.sku_id=s.id) AS eligible
     FROM catalog_v1_editorial v JOIN skus s ON s.id = v.sku_id
     JOIN storefronts st ON st.key = ${storeKey} AND st.active
     LEFT JOIN stock_pools pool ON pool.id = st.availability_pool_id AND pool.active
@@ -175,7 +180,7 @@ export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externa
   });
 }
 
-export async function storefrontShowcase(db: DbExecutor, authenticatedStoreKey: string) {
+export async function storefrontShowcase(db: DbExecutor, authenticatedStoreKey: string, filterLinks = true) {
   if (!authenticatedStoreKey || process.env.KHIDI_SHOWCASE_STOREFRONT_KEY !== authenticatedStoreKey) {
     throw new AppError("NOT_FOUND", "Showcase unavailable.");
   }
@@ -189,7 +194,7 @@ export async function storefrontShowcase(db: DbExecutor, authenticatedStoreKey: 
       spec_vocabulary, quality_issue_labels } = source.metadata;
     const products = rows.flatMap(row => row.product ? [row.product] : []);
     const visibleIds = new Set(products.map(product => product.id));
-    for (const product of products) product.editorial_links = product.editorial_links.filter(link => visibleIds.has(link.product_id));
+    if (filterLinks) for (const product of products) product.editorial_links = product.editorial_links.filter(link => visibleIds.has(link.product_id));
     const generated = rows.reduce((latest,row) => Math.max(latest, new Date(row.changed_at).getTime()),
       new Date(source.created_at).getTime());
     return { schema_version, generated_at: new Date(generated).toISOString(),
@@ -219,4 +224,35 @@ export async function readShowcasePhoto(db: DbExecutor, storeKey: string, extern
     throw new AppError("PRECONDITION_FAILED", "Photo unavailable.");
   }
   return bytes;
+}
+
+
+/** One scoped snapshot, with an irreversible per-SKU choice of data source. */
+export async function storefrontHybridShowcase(db:DbExecutor,storeKey:string) {
+  if (!storeKey || storeKey!==process.env.KHIDI_SHOWCASE_STOREFRONT_KEY) throw new AppError("NOT_FOUND","Showcase unavailable.");
+  return db.transaction(async tx=>{
+    const [store]=(await tx.execute<{id:string}>(sql`SELECT id FROM storefronts WHERE key=${storeKey} AND active`)).rows;
+    if(!store) throw new AppError("NOT_FOUND","Showcase unavailable.");
+    const activations=await readCanonicalActivations(tx,store.id);
+    const legacy=await storefrontShowcase(tx,storeKey,false);
+    const canonical=await storefrontCatalogV1(tx,store.id);
+    const byId=new Map(activations.map(a=>[a.external_id,a]));
+    const canonicalProducts=canonical.products.flatMap(p=>{
+      const activated=byId.get(p.id);
+      if(!activated || !p.canonical_active || !p.canonical_gallery?.length) return [];
+      // The URL is frozen at handover. Store-local files replace remote URLs.
+      return [{...p,slug:activated.slug,catalog_origin:"canonical" as const,media:p.canonical_gallery.map(m=>({...m}))}];
+    });
+    const visible=new Set([...legacy.products.map(p=>p.id),...canonicalProducts.map(p=>p.id)]);
+    const products=[
+      ...legacy.products.map(p=>({...p,editorial_links:p.editorial_links.filter(l=>visible.has(l.product_id))})),
+      ...canonicalProducts.map(p=>({...p,relations:p.relations.filter(l=>visible.has(l.product_id))}))
+    ];
+    if(new Set(products.map(p=>p.slug)).size!==products.length || visible.size!==products.length)
+      throw new AppError("PRECONDITION_FAILED","Catalog identity conflict.");
+    const generated=Math.max(Date.parse(legacy.generated_at),Date.parse(canonical.generated_at),
+      ...activations.map(a=>new Date(a.activated_at).getTime()));
+    return {...canonical,generated_at:new Date(generated).toISOString(),
+      source:{...legacy.source,transition:"canonical_v1"},products};
+  },{isolationLevel:"repeatable read",accessMode:"read only"});
 }
