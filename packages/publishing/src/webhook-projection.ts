@@ -1,14 +1,17 @@
-import { and, eq, inArray } from "drizzle-orm";
-import { bundleComponents, fulfillmentRequests, imagePublications, outboxEvents, productImages, reservations, storefrontListings, type DbExecutor } from "@khidi/db";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { bundleComponents, fulfillmentRequests, imagePublications, outboxEvents, productImages, reservations, storefrontListings, storefronts, type DbExecutor } from "@khidi/db";
 import { AppError } from "@khidi/shared";
 import { storefrontProduct } from "./storefront-api.ts";
 type Event=typeof outboxEvents.$inferSelect;
-export const catalogEventTypes=["PRODUCT_APPROVED","PRODUCT_UPDATED","PRODUCT_ARCHIVED","LISTING_CHANGED","PRICE_CHANGED","STOCK_CHANGED","ONLINE_AVAILABILITY_SET","IMAGE_UPDATED","IMAGE_PUBLICATION_CHANGED","EVIDENCE_UPDATED"];
+export const catalogEventTypes=["PRODUCT_APPROVED","PRODUCT_UPDATED","PRODUCT_ARCHIVED","LISTING_CHANGED","PRICE_CHANGED","STOCK_CHANGED","ONLINE_AVAILABILITY_SET","IMAGE_UPDATED","IMAGE_PUBLICATION_CHANGED","EVIDENCE_UPDATED","CATALOG_FEEDBACK_SUBMITTED"];
 
 /** Internal payload is used only to locate records, never forwarded to a consumer. */
 export async function eventProductIds(db:DbExecutor,event:Event) {
   let ids:string[]=[];
-  if(["sku","product"].includes(event.aggregateType))ids=[event.aggregateId];
+  if(event.eventType==="CATALOG_FEEDBACK_SUBMITTED") {
+    const mapped=await db.execute<{sku_id:string}>(sql`SELECT sku_id FROM catalog_v1_editorial WHERE submission_id=${event.aggregateId}`);
+    ids=mapped.rows.map(row=>row.sku_id);
+  } else if(["sku","product"].includes(event.aggregateType))ids=[event.aggregateId];
   else if(typeof event.payloadJson.skuId==="string" && /^[a-f0-9-]{36}$/i.test(event.payloadJson.skuId))ids=[event.payloadJson.skuId];
   else if(event.aggregateType==="storefront_listing")ids=(await db.select({id:storefrontListings.skuId}).from(storefrontListings).where(eq(storefrontListings.id,event.aggregateId))).map((r)=>r.id);
   else if(event.aggregateType==="product_image")ids=(await db.select({id:productImages.skuId}).from(productImages).where(eq(productImages.id,event.aggregateId))).flatMap((r)=>r.id ? [r.id] : []);
@@ -16,6 +19,19 @@ export async function eventProductIds(db:DbExecutor,event:Event) {
   if(!ids.length)return [];
   const bundles=await db.select({id:bundleComponents.bundleSkuId}).from(bundleComponents).where(inArray(bundleComponents.componentSkuId,ids));
   return [...new Set([...ids,...bundles.map((r)=>r.id)])];
+}
+/** The designated pilot reads its mapped historical assortment, not READY listings.
+ * Include archived/discontinued items here so removal also invalidates the local copy.
+ * Never expose the underlying review or product record in this signal.
+ */
+export async function pilotCatalogEventTarget(db:DbExecutor,event:Event,ids:string[]) {
+  const key=process.env.KHIDI_SHOWCASE_STOREFRONT_KEY;
+  if(!key || !ids.length)return null;
+  const [store]=await db.select({id:storefronts.id}).from(storefronts).where(and(eq(storefronts.key,key),eq(storefronts.active,true),
+    event.storefrontId ? eq(storefronts.id,event.storefrontId) : undefined));
+  if(!store)return null;
+  const mapped=await db.execute<{sku_id:string}>(sql`SELECT sku_id FROM catalog_v1_items WHERE sku_id IN (${sql.join(ids.map(id=>sql`${id}`),sql`, `)}) LIMIT 1`);
+  return mapped.rows.length ? store.id : null;
 }
 export async function projectWebhook(db:DbExecutor,event:Event,storefrontId:string) {
   let data:Record<string,unknown>|null=null;
@@ -35,7 +51,8 @@ export async function projectWebhook(db:DbExecutor,event:Event,storefrontId:stri
       expiresAt:r.expiresAt.toISOString(),...(event.payloadJson.confirmation==="AUTO_ASSUMED" ? {confirmation:"AUTO_ASSUMED"} : {})};
   } else if(catalogEventTypes.includes(event.eventType)) {
     const ids=await eventProductIds(db,event);
-    if(ids.length) {
+    if(await pilotCatalogEventTarget(db,event,ids)===storefrontId) data={refresh:true};
+    else if(ids.length && event.eventType!=="CATALOG_FEEDBACK_SUBMITTED") {
       const own=await db.select({id:storefrontListings.skuId}).from(storefrontListings).where(and(eq(storefrontListings.storefrontId,storefrontId),inArray(storefrontListings.skuId,ids)));
       const products=[];
       for(const {id} of own) for(const locale of ["ka","en"]) {
