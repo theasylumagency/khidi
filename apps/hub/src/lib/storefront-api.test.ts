@@ -1,5 +1,4 @@
-import { accountingMappings } from "@khidi/db";
-import { eq } from "drizzle-orm";
+import { getAppPool } from "@khidi/db";
 import { afterEach, expect, it, vi } from "vitest";
 import { createUuidV7 } from "@khidi/shared";
 import { manageStorefrontServiceKey } from "@khidi/auth";
@@ -43,7 +42,7 @@ it("isolates host and scope, ignores forwarded-host/IP spoofing and serves only 
 it("confirms atomically through HTTP, replays the whole call and keeps bundles and customer fields private",async()=>{
   const f=await apiFixture(),bundle=await f.bundle(),key=createUuidV7(),input={storefrontOrderRef:"HTTP-1",paymentMethod:"CASH_ON_DELIVERY",items:[{skuId:bundle.sku.id,quantity:1}],
     confirmation:{deliveryMethod:"PICKUP",shipBy:"2030-01-01",prices:[{skuId:bundle.sku.id,finalUnitPriceMinor:10000,currency:"GEL"}]}};
-  await f.db.update(accountingMappings).set({active:false}).where(eq(accountingMappings.skuId,bundle.second.sku.id));
+  await getAppPool().query("UPDATE accounting_mappings SET active=false WHERE sku_id=$1", [bundle.second.sku.id]);
   const r=await f.call("reservations",input,{idempotencyKey:key}),body=await r.json();expect(r.status).toBe(201);expect(body).toMatchObject({status:"HANDED_OVER",confirmation:"AUTO_ASSUMED"});
   expect(await (await f.call("reservations",input,{idempotencyKey:key})).json()).toEqual(body);
   expect((await f.db.query.stockLedger.findMany({where:(l,{eq})=>eq(l.reservationId,body.reservationId)})).filter((r)=>r.movementType==="HANDOVER_OUT")).toHaveLength(2);
