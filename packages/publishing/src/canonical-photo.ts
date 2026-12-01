@@ -50,9 +50,11 @@ export async function readCanonicalPhoto(db: DbExecutor, storeId: string, extern
   if (!/^(?:at-[1-9]\d{0,15}|p-[a-f0-9]{32})$/.test(externalId) || !sha.test(digest)) throw new AppError("NOT_FOUND","Photo unavailable.");
   const derivative = await db.transaction(async tx => {
     const [row] = (await tx.execute<{sku_id:string}>(sql`SELECT s.id AS sku_id FROM skus s
-      LEFT JOIN catalog_v1_items v ON v.sku_id=s.id
+      LEFT JOIN catalog_v1_editorial v ON v.sku_id=s.id
+      LEFT JOIN catalog_feedback_entries f ON f.id=v.submission_id
       JOIN storefront_listings l ON l.sku_id=s.id AND l.enabled AND l.storefront_id=${storeId}
-      WHERE COALESCE(v.external_id,'p-' || replace(s.id::text,'-',''))=${externalId} AND s.lifecycle_state='READY'`)).rows;
+      WHERE COALESCE(v.external_id,'p-' || replace(s.id::text,'-',''))=${externalId} AND s.lifecycle_state='READY'
+        AND (f.response->>'assortment') IS DISTINCT FROM 'DISCONTINUED'`)).rows;
     if (!row) throw new AppError("NOT_FOUND","Photo unavailable.");
     const product = await storefrontProduct(tx,storeId,row.sku_id,"ka");
     const plan = await selectedDerivatives(tx,row.sku_id,product.media);
