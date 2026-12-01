@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { confirmFulfillmentUnit, handoverOrder, reserveShowcaseOrder } from "../../fulfillment/src/workflow.ts";
-import { cancelStorefrontFulfillment } from "../../fulfillment/src/storefront-api.ts";
+import { cancelStorefrontFulfillment, expireDueShowcaseReservations } from "../../fulfillment/src/storefront-api.ts";
 import { sql } from "drizzle-orm";
 import { connectMigratorDatabase } from "@khidi/db";
 import { createUuidV7 } from "@khidi/shared";
@@ -130,6 +130,15 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         await tx.execute(sql`UPDATE accounting_mappings SET active=true WHERE sku_id=${f.sku.id}`);
         const handover = await handoverOrder(tx, staff, createUuidV7(), { fulfillmentRequestId: requestId });
         expect(handover.body).toMatchObject({ status: "HANDED_OVER", confirmation: "MANUAL" });
+        const timed = await reserveShowcaseOrder(tx, f.principal, createUuidV7(), { ...input,
+          items: [{ ...input.items[0], quantity: 1 }] });
+        const past = new Date(Date.now() - 2000);
+        await tx.execute(sql`UPDATE reservations SET expires_at=${past} WHERE id=${timed.body.reservationId}`);
+        await tx.execute(sql`INSERT INTO reservation_expiry_jobs(id,reservation_id,expires_at) VALUES
+          (${createUuidV7()},${timed.body.reservationId},${past})`);
+        expect((await expireDueShowcaseReservations(tx, f.principal)).checked).toBe(1);
+        expect((await expireDueShowcaseReservations(tx, f.principal)).checked).toBe(0);
+        expect((await storefrontShowcase(tx, f.store.key)).products[0]?.availability.available_to_sell).toBe(59);
         throw rollback;
       })
     ).rejects.toBe(rollback);

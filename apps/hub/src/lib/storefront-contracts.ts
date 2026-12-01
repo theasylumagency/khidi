@@ -30,7 +30,7 @@ export function storefrontOpenApi() {
       200:{description:"Catalog v1 with source.orders=staff_reservation and nullable available_to_sell"},
       401:{description:"Invalid key"},403:{description:"Wrong storefront"},404:{description:"Showcase disabled"},
       409:{description:"Baseline not loaded"},429:{description:"Per-key rate limit"}}},
-    post:{description:"Reserve one complete pay-on-receipt order, read its warehouse status or cancel it.",
+    post:{description:"Reserve one complete pay-on-receipt order, read its warehouse status, cancel it or process due pilot reservation deadlines.",
       security:[{serviceKey:[]}],parameters:[parameter("store"), {name:"Idempotency-Key",in:"header",required:true,schema:{type:"string",format:"uuid"}}],
       responses:{200:{description:"Fulfillment status or cancellation receipt"},201:{description:"Reserved and queued for staff"},
         400:{description:"Invalid command"},401:{description:"Invalid key"},404:{description:"Unknown fulfillment or disabled pilot"},

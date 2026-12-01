@@ -5,7 +5,7 @@ import { storefrontShowcase } from "@khidi/publishing/showcase";
 import { storefrontCatalogV1 } from "@khidi/publishing/catalog-v1";
 import { storefrontProduct, storefrontProducts } from "@khidi/publishing/storefront-api";
 import { confirmOrder, releaseOrder, reserveOrder, reserveShowcaseOrder } from "@khidi/fulfillment";
-import { cancelStorefrontFulfillment, ensureStorefrontFulfillment, getStorefrontFulfillment } from "@khidi/fulfillment/storefront-api";
+import { expireDueShowcaseReservations, cancelStorefrontFulfillment, ensureStorefrontFulfillment, getStorefrontFulfillment } from "@khidi/fulfillment/storefront-api";
 import { extendReservation, parseInput } from "@khidi/reservations";
 import { AppError } from "@khidi/shared";
 import { z } from "zod";
@@ -61,16 +61,21 @@ export async function handleStorefrontApi(request:Request,params:{store:string;r
       }
       const key=parseInput(z.string().max(36).uuid(),request.headers.get("idempotency-key")),raw=await readJson(request);
       if (resource === "showcase" && path.length === 1 && credential.storefrontKey === process.env.KHIDI_SHOWCASE_STOREFRONT_KEY) {
-        const command = parseInput(z.object({action: z.enum(["reserve", "status", "cancel"])}).passthrough(), raw);
+        const command = parseInput(z.object({action: z.enum(["reserve", "status", "cancel", "expire_due"])}).passthrough(), raw);
         if (command.action === "reserve") {
           const receipt = await reserveShowcaseOrder(db, principal, key, raw);
           return apiJson(receipt.body, receipt.status);
+        }
+        if (command.action === "expire_due") {
+          parseInput(z.object({action: z.literal("expire_due")}).strict(), raw);
+          return apiJson(await expireDueShowcaseReservations(db, principal));
         }
         const ref = parseInput(z.object({action: z.enum(["status", "cancel"]), fulfillmentRequestId: z.string().uuid()}).strict(), raw);
         if (ref.action === "cancel") {
           const result = await cancelStorefrontFulfillment(db, principal, key, {fulfillmentRequestId: ref.fulfillmentRequestId, reason: "STOREFRONT_CANCELLATION"});
           return apiJson(result.body, result.status);
         }
+        await expireDueShowcaseReservations(db, principal, ref.fulfillmentRequestId);
         const current = await getStorefrontFulfillment(db, principal, ref.fulfillmentRequestId);
         return apiJson({ status: current.status, requiresReturnToShelf: current.requiresReturnToShelf });
       }
