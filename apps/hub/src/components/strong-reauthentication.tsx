@@ -7,11 +7,12 @@ import { runPasskey, securityRequest } from "../lib/passkey-client.ts";
 import { passkeyErrorMessage } from "../lib/passkey-errors.ts";
 import "./office-login-form.css";
 
-export function StrongReauthentication({ sharedDevice, returnFocus, onCancel, onSuccess }: {
+export function StrongReauthentication({ sharedDevice, returnFocus, onCancel, onSuccess, onChooseTotpSetup }: {
   sharedDevice: boolean;
   returnFocus: RefObject<HTMLElement | null>;
   onCancel(): void;
   onSuccess(): void;
+  onChooseTotpSetup?(): void;
 }) {
   const attempt = useRef<AbortController | null>(null);
   const [password, setPassword] = useState(""), [code, setCode] = useState("");
@@ -42,6 +43,14 @@ export function StrongReauthentication({ sharedDevice, returnFocus, onCancel, on
       if (!controller.signal.aborted) setBusy(false);
     }
   }
+
+  if (onChooseTotpSetup) return <AuthDialog title={t("passkey.reauth_title")}
+    description={t("passkey.reauth_setup_help")} returnFocus={returnFocus} onClose={cancel}>
+    <div className="auth-dialog-actions">
+      <button className="auth-primary" type="button" onClick={onChooseTotpSetup}>{t("passkey.totp_start")}</button>
+      <button type="button" onClick={cancel}>{t("auth.cancel")}</button>
+    </div>
+  </AuthDialog>;
 
   return <AuthDialog title={t("passkey.reauth_title")}
     description={t(sharedDevice ? "passkey.reauth_shared_help" : "passkey.reauth_help")}

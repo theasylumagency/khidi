@@ -16,3 +16,14 @@ it.each([true, false])("offers the appropriate verification methods (shared devi
   expect(html).toContain(t(sharedDevice ? "passkey.reauth_shared_help" : "passkey.reauth_help"));
   expect(html.includes(t("passkey.reauth_with_passkey"))).toBe(!sharedDevice);
 });
+
+it("offers first enrollment when the account has no verification method yet", () => {
+  const html = renderToStaticMarkup(createElement(StrongReauthentication, {
+    sharedDevice: false, returnFocus: { current: null }, onCancel() {}, onSuccess() {}, onChooseTotpSetup() {}
+  }));
+  expect(html).toContain(t("passkey.reauth_setup_help"));
+  expect(html).toContain(t("passkey.totp_start"));
+  expect(html).toContain(t("auth.cancel"));
+  expect(html).not.toContain('name="totpCode"');
+  expect(html).not.toContain(t("passkey.reauth_with_passkey"));
+});

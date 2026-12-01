@@ -28,6 +28,7 @@ const date = (value: string | null) => value ? dateFormatter.format(new Date(val
 export function AccountSecurity({ email, sessionId, offer }: { email: string; sessionId: string; offer: boolean }) {
   const [state, setState] = useState<State | null>(null), [busy, setBusy] = useState<string | null>(null), [registering, setRegistering] = useState(false);
   const trigger = useRef<HTMLElement | null>(null);
+  const totpSettings = useRef<HTMLElement>(null);
   const [loadError, setLoadError] = useState(false);
   const [notice, setNotice] = useState<{ place: string; message: string; reauth?: boolean } | null>(null);
   const [password, setPassword] = useState(""), [newPassword, setNewPassword] = useState(""), [repeat, setRepeat] = useState("");
@@ -131,7 +132,7 @@ export function AccountSecurity({ email, sessionId, offer }: { email: string; se
           {feedback("keys")}
         </>}
       </section>
-      <section className="office-login" id="totp-settings">
+      <section ref={totpSettings} className="office-login" id="totp-settings">
         <h2>{t("passkey.totp_settings")}</h2><p>{t(state.totpEnabled ? "passkey.totp_enabled" : "passkey.enable_totp_first")}</p>
         <form onSubmit={(event) => { event.preventDefault(); if (!state.canStartTotp && !confirmTotp) { setConfirmTotp(true); return; }
           void perform("totp", (event.nativeEvent as SubmitEvent).submitter, async () => {
@@ -156,6 +157,14 @@ export function AccountSecurity({ email, sessionId, offer }: { email: string; se
       </section>
     </>}
     {notice?.reauth && state && <StrongReauthentication sharedDevice={state.sharedDevice} returnFocus={trigger}
+      onChooseTotpSetup={state.canStartTotp && !state.keys.length ? () => {
+        const field = totpSettings.current?.querySelector<HTMLInputElement>("input[name=password]");
+        if (field) {
+          trigger.current = field;
+          field.scrollIntoView({ block: "center" });
+        }
+        setNotice(null);
+      } : undefined}
       onCancel={() => setNotice(null)} onSuccess={() => setNotice({ place: notice.place, message: t("passkey.reauth_done") })} />}
     <a href="/">{t("auth.continue")}</a>
   </div>;
