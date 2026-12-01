@@ -64,7 +64,9 @@ function projectEditorialMedia(b: Baseline, selected: string[] | undefined, asse
 export function projectShowcaseProduct(b: Baseline, reviewed: ReviewedFields, privateTerms: string[], available: number | null = null,
   basePrice: number | null = b.price.base, photoAssets: Record<string, string> = {}) {
   const publicText = (value: string) => !/https?:\/\/|khidi:\/\/|agro[\s._-]*trade|აგრო[\s._-]*თრეიდ/iu.test(value)
-    && isPublicCanonicalText(value) && !findConfidentialPhrase(value, privateTerms);
+    && !findConfidentialPhrase(value, privateTerms);
+  const editorialText = (value: string) => publicText(value) && isPublicCanonicalText(value)
+    && !/(?:მომწოდებელ|საბუღალტრო|თვითღირებულებ|შესყიდვის ფასი|შიდა კოდი|ინვოისი|\bsupplier\b|\bvendor\b|\binvoice\b|\bwholesale cost\b)/iu.test(value);
   const name = reviewed.name?.join(" ") || b.name;
   const description = reviewed.description?.join("\n") ?? b.description;
   if (!publicText(b.slug) || !publicText(b.name)) return null;
@@ -80,11 +82,11 @@ export function projectShowcaseProduct(b: Baseline, reviewed: ReviewedFields, pr
     availability: { status: available === null ? "confirm_with_store" : available > 0 ? "in_stock" : "out_of_stock", available_to_sell: available },
     attributes: factsReviewed ? {} : Object.fromEntries(Object.entries(b.attributes).filter(([key,v]) =>
       publicText(key) && (typeof v === "boolean" || publicText(v)))),
-    specs: factsReviewed ? projectEditorialSpecs(b, reviewed.facts!, publicText)
+    specs: factsReviewed ? projectEditorialSpecs(b, reviewed.facts!, editorialText)
       : b.specs.filter(s => publicText(s.label) && publicText(s.value)).map(({key,label,value,num,num_max,unit}) =>
         ({key,label,value,num,num_max,unit})),
     features: factsReviewed ? [] : b.features.filter(publicText),
-    kit: reviewed.kit?.filter(publicText) ?? [],
+    kit: reviewed.kit?.filter(editorialText) ?? [],
     editorial_links: projectEditorialLinks(reviewed.links ?? []).filter(link => link.product_id !== b.id),
     compatibility: null, relations: [], videos: [], codes: {},
     ...gallery,
