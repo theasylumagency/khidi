@@ -6,6 +6,7 @@ import type { CatalogMetadata, LegacyCatalogProduct, ReviewedFields } from "@khi
 import { AppError } from "@khidi/shared";
 import { findConfidentialPhrase, getCanonicalConfidentialTerms, isPublicCanonicalText } from "@khidi/products";
 import { canonicalPhotoPlan } from "./canonical-photo.ts";
+export { readCanonicalPhoto } from "./canonical-photo.ts";
 import { storefrontProduct } from "./storefront-api.ts";
 
 type FeedRow = {
