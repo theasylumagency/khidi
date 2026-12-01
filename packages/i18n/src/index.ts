@@ -2,6 +2,8 @@ import type { GranularPermission, SupportedLocale, UserRole } from "@khidi/share
 import { CATALOG_REVIEW_LABELS } from "./catalog-review.ts";
 import { PAIRING_LABELS } from "./storefront-pairing.ts";
 import { PRICE_DESK_LABELS, PRODUCT_PAGE_LABELS, TODAY_LABELS } from "./price-desk.ts";
+import { HISTORY_LABELS } from "./history.ts";
+import { STOCK_DESK_LABELS } from "./stock-desk.ts";
 
 export interface NavItem {
   key: string;
@@ -1077,6 +1079,8 @@ export const DICTIONARY = {
     ...PRICE_DESK_LABELS,
     ...PRODUCT_PAGE_LABELS,
     ...TODAY_LABELS,
+    ...HISTORY_LABELS,
+    ...STOCK_DESK_LABELS,
     ...SCANNING_LABELS,
     "ui.brand": "Khidi",
     "ui.power": "სიმძლავრე",
@@ -1194,6 +1198,8 @@ export const DICTIONARY = {
     ...PRICE_DESK_LABELS,
     ...PRODUCT_PAGE_LABELS,
     ...TODAY_LABELS,
+    ...HISTORY_LABELS,
+    ...STOCK_DESK_LABELS,
     ...SCANNING_LABELS,
     "ui.brand": "Khidi",
     "ui.power": "Power",

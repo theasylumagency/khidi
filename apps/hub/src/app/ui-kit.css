@@ -203,3 +203,24 @@
 .hub-hero--compact .hub-hero-content > p:not(.hub-hero-label), .hub-hero--compact .hub-hero-foot { display: none; }
 .hub-hero--compact .hub-hero-content h2 { font-size: clamp(1.4rem, 2.6vw, 2rem); margin-bottom: 1rem; }
 .hub-hero--compact .hub-hero-actions { margin-top: 0; }
+
+/* Components (components/ui) */
+.k-hint { color: var(--hub-muted); font-size: .76rem; font-weight: 400; }
+.k-input--num { width: 7.5rem; text-align: end; font-variant-numeric: tabular-nums; }
+.k-input--date { width: 9.5rem; font-variant-numeric: tabular-nums; }
+.k-empty-cell { padding: 1.5rem !important; text-align: center !important; color: var(--hub-muted); }
+.k-empty { display: grid; gap: .4rem; justify-items: start; padding: 1.1rem 1.2rem; border: 1px dashed #c3d2c2; border-radius: 12px; background: #fafcf8; }
+.k-empty p { margin: 0; color: var(--hub-muted); font-size: .86rem; }
+.k-checklist { display: grid; gap: .5rem; }
+.k-checklist-head { display: flex; align-items: center; gap: .6rem; }
+.k-progress { position: relative; flex: 0 0 8rem; height: 6px; border-radius: 99px; background: #e3eadf; overflow: hidden; }
+.k-progress > span { position: absolute; inset: 0 auto 0 0; background: var(--hub-green); border-radius: 99px; }
+.k-checklist ul { display: grid; gap: .25rem; margin: 0; padding: 0; list-style: none; font-size: .84rem; }
+.k-checklist li { display: flex; align-items: baseline; gap: .45rem; }
+.k-checklist li[data-done] { color: var(--hub-muted); }
+.k-check { display: inline-grid; place-items: center; flex: none; width: 1rem; height: 1rem; border: 1.5px solid #b9c8b8; border-radius: 4px; font-size: .7rem; font-weight: 800; color: #fff; }
+.k-checklist li[data-done] .k-check { background: var(--hub-green); border-color: var(--hub-green); }
+.k-drop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; padding: .85rem 1rem; border: 1.5px dashed #b9c8b8; border-radius: 12px; background: #fafcf8; }
+.k-drop.is-over { border-color: var(--hub-green); background: var(--hub-wash); }
+.k-drop label { display: grid; gap: .15rem; cursor: pointer; }
+.k-field > span:first-child { line-height: 1.3; }

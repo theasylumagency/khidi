@@ -165,7 +165,7 @@ export default async function SkuDetailPage({
       </nav>
 
       {showPrices ? <ProductPricePanel skuId={skuId} productName={`${sku.internalSku} · ${productName}`} stores={priceStores}
-        canEdit={canEditPrices(principal)} admin={isAdmin} archived={sku.lifecycleState === "ARCHIVED"}
+        canEdit={canEditPrices(principal)} archived={sku.lifecycleState === "ARCHIVED"}
         history={<PriceHistory skuId={skuId} userId={principal.userId} storefronts={allStorefronts} />} /> : null}
 
       {isAdmin ? <section className="k-card" id="sales">

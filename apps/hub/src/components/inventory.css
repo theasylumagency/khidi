@@ -1,8 +1,18 @@
 .inventory-workspace { display:grid; gap:1rem; }
-.inventory-risk { padding:1rem; border-left:4px solid #b45309; background:#fffbeb; line-height:1.6; }
 .inventory-workspace input[type=number] { width:6rem; }
 .inventory-workspace input,.inventory-workspace select,.inventory-workspace button,.inventory-advanced input,.inventory-advanced select,.inventory-advanced button { min-height:2.6rem; padding:.4rem; font:inherit; }
 .inventory-confirm { background:#ecfdf5; border:1px solid #16a34a; padding:1rem; }
 .inventory-advanced { margin-top:2rem; padding:1rem; border:1px solid #94a3b8; background:white; }
 .inventory-advanced form { display:flex; flex-wrap:wrap; align-items:end; gap:.7rem; margin:1rem 0; }
 .inventory-advanced label { display:grid; gap:.3rem; }
+.inventory-risk { margin: 0; padding: .75rem 1rem; border-radius: 10px; border-left: 4px solid #c58a1e; background: #fdf8ea; font-size: .86rem; line-height: 1.55; }
+.stock-desk { display: grid; gap: .75rem; }
+.stock-desk-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem 1rem; }
+.stock-desk-toolbar .k-field:first-child { max-width: 26rem; }
+.stock-desk-summary { align-self: center; margin-left: auto; }
+.stock-desk-table tr.is-changed > td { background: #f3f9ec; }
+.stock-desk-table tr.is-changed > td:first-child { box-shadow: inset 3px 0 0 var(--hub-green); }
+.stock-desk-table tr.is-invalid > td { background: #fff6f5; }
+.stock-page { display: grid; gap: 1rem; }
+.stock-page-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .75rem 1.5rem; }
+.stock-page-head p { max-width: 46rem; margin: .35rem 0 0; color: var(--hub-muted); font-size: .88rem; }
