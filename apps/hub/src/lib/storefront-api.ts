@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { type DbExecutor, getDb } from "@khidi/db";
 import { consumeStorefrontRateLimit, verifyStorefrontServiceCredential } from "@khidi/auth";
-import { storefrontShowcase } from "@khidi/publishing/showcase";
+import { readShowcasePhoto, storefrontShowcase } from "@khidi/publishing/showcase";
 import { storefrontCatalogV1 } from "@khidi/publishing/catalog-v1";
 import { storefrontProduct, storefrontProducts } from "@khidi/publishing/storefront-api";
 import { confirmOrder, releaseOrder, reserveOrder, reserveShowcaseOrder } from "@khidi/fulfillment";
@@ -37,6 +37,14 @@ export async function handleStorefrontApi(request:Request,params:{store:string;r
     const path=params.resource,resource=path[0],id=path[1];
     const url=new URL(request.url);
     if(new Set(url.searchParams.keys()).size!==[...url.searchParams.keys()].length)throw new AppError("VALIDATION_ERROR","Repeated query key.");
+    // The existing exact-match showcase proxy route also carries authenticated photo reads.
+    if (request.method === "GET" && resource === "showcase" && path.length === 1 && url.searchParams.has("photo")) {
+      if (url.searchParams.size !== 2 || !url.searchParams.has("product")) throw new AppError("VALIDATION_ERROR", "Unexpected query parameters.");
+      const bytes = await readShowcasePhoto(db, credential.storefrontKey, url.searchParams.get("product")!, url.searchParams.get("photo")!);
+      return new Response(new Uint8Array(bytes), { headers: {
+        "Content-Type": "image/webp", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"
+      } });
+    }
     const query=parseInput(collectionQuerySchema,Object.fromEntries(url.searchParams));
     if(request.method==="GET") {
       if (resource === "showcase" && path.length === 1) {
