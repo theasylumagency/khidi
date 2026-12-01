@@ -5,7 +5,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./workflow": "./src/workflow.ts"
+    "./workflow": "./src/workflow.ts",
+    "./accounting": "./src/accounting-delivery.ts",
+    "./accounting-connections": "./src/accounting-connections.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

@@ -77,13 +77,13 @@ export async function reserveInTransaction(ctx:DomainTransactionContext,p:Storef
       composedBundle:facts.stock.composedBundle,basePriceMinor:facts.price.basePriceMinor!,currency:facts.price.currency,
       basePriceId:facts.price.id,vatIncluded:facts.price.vatIncluded}).returning();
     for(const component of facts.stock.components) {
-      demand(component.allocationId && component.sellerMapping && component.ownerMapping,"Missing component allocation or mapping.");
+      demand(component.allocationId, "Missing component allocation.");
       const quantity=requested.quantity*component.componentQuantity;
       demand(Number.isSafeInteger(quantity) && quantity<=2_147_483_647,"Component quantity overflow.");
       const [line]=await ctx.tx.insert(reservationLines).values({id:createUuidV7(),reservationId:header!.id,itemId:item!.id,skuId:component.skuId,allocationId:component.allocationId,
         parentBundleSkuId:facts.stock.composedBundle ? requested.skuId : null,quantity,
-        sellerMappingId:component.sellerMapping.id,sellerAccountingItemId:component.sellerMapping.accountingItemId,sellerAccountingName:component.sellerMapping.accountingName,
-        ownerMappingId:component.ownerMapping.id,ownerAccountingItemId:component.ownerMapping.accountingItemId,ownerAccountingName:component.ownerMapping.accountingName}).returning();
+        sellerMappingId:component.sellerMapping?.id,sellerAccountingItemId:component.sellerMapping?.accountingItemId,sellerAccountingName:component.sellerMapping?.accountingName,
+        ownerMappingId:component.ownerMapping?.id,ownerAccountingItemId:component.ownerMapping?.accountingItemId,ownerAccountingName:component.ownerMapping?.accountingName}).returning();
       lines.push(line!);
     }
   }

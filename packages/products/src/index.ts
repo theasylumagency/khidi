@@ -797,8 +797,7 @@ async function resolveUniqueCanonicalSlug(
  * 3. `identity_confidence` must be `HIGH`, or `MEDIUM` with `humanConfirmedMediumConfidence = true` (`LOW` and `CONFLICT` are forbidden).
  * 4. `product_type_id` must be assigned and category must not be `UNCLASSIFIED`.
  * 5. ADR-010 verifies manufacturer identity or a house-defined identity and checks variant uniqueness.
- * 6. At least one active `accounting_mappings` row must exist for the SKU.
- * 7. When the SKU belongs to a multi-SKU Product Family (or shares `brand` + `model_code` with another SKU),
+ * 6. When the SKU belongs to a multi-SKU Product Family (or shares `brand` + `model_code` with another SKU),
  *    includes the variant differentiator in `canonical_slug` so variant slugs are deterministic and independent of approval order.
  */
 export async function transitionSkuToReady(
@@ -893,19 +892,6 @@ export async function transitionSkuToReady(
       throw new AppError(
         "PRECONDITION_FAILED",
         "SKU in UNCLASSIFIED category cannot transition to READY (§5.7)."
-      );
-    }
-
-    const activeMappings = await ctx.tx
-      .select({ id: accountingMappings.id })
-      .from(accountingMappings)
-      .where(and(eq(accountingMappings.skuId, sku.id), eq(accountingMappings.active, true)))
-      .limit(1);
-
-    if (activeMappings.length === 0) {
-      throw new AppError(
-        "PRECONDITION_FAILED",
-        `SKU ${sku.internalSku} requires at least one active accounting_mapping before transitioning to READY (§5.5, §15.1).`
       );
     }
 

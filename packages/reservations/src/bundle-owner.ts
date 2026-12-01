@@ -1,7 +1,9 @@
 import { AppError } from "@khidi/shared";
-/** The allocation plan must stay inside the storefront's single-owner pool. */
-export function assertBundleSingleOwner(composed:boolean, components:readonly {ownerMapping:{legalEntityId:string}|null}[]) {
- if(composed && (components.length===0 || components.some(c=>!c.ownerMapping) ||
-   new Set(components.map(c=>c.ownerMapping!.legalEntityId)).size!==1))
-   throw new AppError("PRECONDITION_FAILED","Bundle components must have one stock owner.");
+
+/** Ownership comes from the allocated stock pool, including unmapped components. */
+export function assertBundleSingleOwner(composed: boolean, components: readonly { ownerEntityId: string | null }[]) {
+  if (!composed) return;
+  const owner = components[0]?.ownerEntityId;
+  if (!owner || components.some(component => component.ownerEntityId !== owner))
+    throw new AppError("PRECONDITION_FAILED", "Bundle components must have one stock owner.");
 }

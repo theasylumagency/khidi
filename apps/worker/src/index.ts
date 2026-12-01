@@ -3,6 +3,8 @@ import { nowUtc } from "@khidi/shared";
 import { getDb } from "@khidi/db";
 import { createMediaJobRuntime, dispatchMediaJobs, startMediaWorkers, getMediaStorage, MEDIA_QUEUES } from "@khidi/media";
 import { AI_JOB_NAMES, configuredAiProvider, dispatchAiJobs, startAiWorkers } from "@khidi/ai";
+import { dispatchAccountingDeliveries } from "@khidi/inventory/accounting";
+import { accountingConnections } from "@khidi/inventory/accounting-connections";
 import { dispatchReservationJobs, startReservationWorkers } from "@khidi/fulfillment/jobs";
 import { RESERVATION_QUEUE, RESERVATION_DEAD_LETTER } from "@khidi/fulfillment/job-names";
 import { fanoutStorefrontEvents, dispatchStorefrontWebhooks } from "@khidi/publishing/webhooks";
@@ -22,6 +24,7 @@ export function getWorkerHealthStatus() {
 
 if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, "/")}` || process.argv[1]?.endsWith("index.ts")) {
   if(process.env.NODE_ENV==="production"){assertProductionConfiguration();vapidConfig();}
+  accountingConnections();
   const db = getDb(), storage = getMediaStorage(), boss = await createMediaJobRuntime({schedule:true});
   await startMediaWorkers(db, storage, boss);
   await startAiWorkers(db, storage, boss, configuredAiProvider());
@@ -32,7 +35,7 @@ if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, "/")}` || proc
     if (running) return;
     running = true;
     try {
-      const outcomes=await Promise.allSettled([dispatchMediaJobs(db,boss),dispatchAiJobs(db,boss),dispatchReservationJobs(db,boss),
+      const outcomes=await Promise.allSettled([dispatchAccountingDeliveries(db),dispatchMediaJobs(db,boss),dispatchAiJobs(db,boss),dispatchReservationJobs(db,boss),
         (async()=>{await emitDeadlineNotifications(db);await consumeNotifications(db);await createPushIntents(db);await dispatchPush(db);})(),
         (async()=>{await fanoutStorefrontEvents(db);await dispatchStorefrontWebhooks(db);})()]);
       if(outcomes.some((result)=>result.status==="rejected"))throw new Error("A durable consumer failed.");

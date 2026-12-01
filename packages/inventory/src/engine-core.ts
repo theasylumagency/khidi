@@ -4,9 +4,10 @@ import {
   allocationBalances, allocations, entityRelationships, poolLocations, poolSkuBalances, stockLedger, stockPools,
   storefronts, userEntityMemberships, users, skus, accountingMappings, reservationLines, reservations, unitConfirmations, type DbExecutor
 } from "@khidi/db";
-import { withDomainTransaction, type DomainActor, type DomainTransactionContext } from "@khidi/domain";
+import { selectPrimaryMapping, withDomainTransaction, type DomainActor, type DomainTransactionContext } from "@khidi/domain";
 import { acquireDomainLocks } from "@khidi/domain/locking";
 import { AppError, createUuidV7 } from "@khidi/shared";
+import { accountingConnections } from "./accounting-connections.ts";
 import { MOVEMENT_MATRIX, type MatrixRow } from "./matrix.ts";
 import { LEDGER_MOVEMENT_TYPES, type StockMovement } from "./types.ts";
 import { authorizeWorkflowMovements, type WorkflowPrincipal } from "./workflow-auth.ts";
@@ -243,24 +244,21 @@ export async function applyStockMovementBatch(db: DbExecutor, actor: DomainActor
         reservationLineId:m.reservationLineId ?? null,unitConfirmationIds:m.unitConfirmationIds ?? [],correlationId:ctx.correlationId,
         reservationId:m.reservationId ?? null,fulfillmentRequestId:m.fulfillmentRequestId ?? null,paymentMethod:(m.type === "RESERVE" ? m.paymentMethod : lineState(history,m).payment) ?? null,
         countLineId:m.approvedCountLineId ?? null,scanConfirmed };
-      if (m.type === "COMMIT" && principal) {
-        const [snapshot] = m.reservationLineId ? await ctx.tx.select().from(reservationLines).where(and(eq(reservationLines.id,m.reservationLineId),eq(reservationLines.reservationId,m.reservationId!),eq(reservationLines.allocationId,m.allocationId!),eq(reservationLines.skuId,m.skuId))) : [];
-        requireCondition(snapshot, "COMMIT requires the frozen reservation accounting snapshot.");
-        if (snapshot!.showcaseHold && !snapshot!.sellerMappingId) {
-          const active = await ctx.tx.select().from(accountingMappings).where(and(eq(accountingMappings.skuId, m.skuId),
-            eq(accountingMappings.active, true), inArray(accountingMappings.legalEntityId, [pool.ownerEntityId, store!.sellerEntityId])));
-          const mapping = (entityId: string) => {
-            const options = active.filter(item => item.legalEntityId === entityId);
-            return options.length === 1 ? options[0] : options.find(item => item.isPrimary);
-          };
-          const seller = mapping(store!.sellerEntityId), owner = mapping(pool.ownerEntityId);
-          requireCondition(seller && owner, "Staff handover requires the owner and seller accounting mappings.");
-          row.sellerAccountingItemId = seller!.accountingItemId; row.sellerAccountingName = seller!.accountingName;
-          row.ownerAccountingItemId = owner!.accountingItemId; row.ownerAccountingName = owner!.accountingName;
-        } else {
-          row.sellerAccountingItemId=snapshot!.sellerAccountingItemId; row.sellerAccountingName=snapshot!.sellerAccountingName;
-          row.ownerAccountingItemId=snapshot!.ownerAccountingItemId; row.ownerAccountingName=snapshot!.ownerAccountingName;
-        }
+      if (m.type === "COMMIT" && (principal || m.reservationLineId)) {
+        const [snapshot] = m.reservationLineId ? await ctx.tx.select().from(reservationLines).where(and(
+          eq(reservationLines.id, m.reservationLineId), eq(reservationLines.reservationId, m.reservationId!),
+          eq(reservationLines.allocationId, m.allocationId!), eq(reservationLines.skuId, m.skuId))) : [];
+        if (principal) requireCondition(snapshot, "COMMIT requires its reservation line.");
+        const sellerId = store!.sellerEntityId, ownerId = pool.ownerEntityId;
+        const active = snapshot?.sellerMappingId && snapshot.ownerMappingId ? [] :
+          await ctx.tx.select().from(accountingMappings).where(and(eq(accountingMappings.skuId, m.skuId),
+            eq(accountingMappings.active, true), inArray(accountingMappings.legalEntityId, [ownerId, sellerId])));
+        const seller = selectPrimaryMapping(active.filter(mapping => mapping.legalEntityId === sellerId));
+        const owner = selectPrimaryMapping(active.filter(mapping => mapping.legalEntityId === ownerId));
+        row.sellerAccountingItemId = snapshot?.sellerAccountingItemId ?? seller?.accountingItemId ?? null;
+        row.sellerAccountingName = snapshot?.sellerAccountingName ?? seller?.accountingName ?? null;
+        row.ownerAccountingItemId = snapshot?.ownerAccountingItemId ?? owner?.accountingItemId ?? null;
+        row.ownerAccountingName = snapshot?.ownerAccountingName ?? owner?.accountingName ?? null;
       } else if (m.type === "COMMIT") {
         const mappings = await ctx.tx.select().from(accountingMappings).where(and(eq(accountingMappings.skuId,m.skuId),inArray(accountingMappings.legalEntityId,[pool.ownerEntityId,store!.sellerEntityId])))
           .orderBy(desc(accountingMappings.active),desc(accountingMappings.updatedAt),desc(accountingMappings.id));
@@ -274,10 +272,20 @@ export async function applyStockMovementBatch(db: DbExecutor, actor: DomainActor
     const rows: LedgerRow[] = [];
     for (const effect of effects.filter((e)=>e.rule.precondition.startsWith("LOST"))) await proofs.cancelLostFulfillmentLine!(ctx,effect.m);
     // Apply each complete row's pool+allocation delta; deferred DB sum checks see the final batch.
+    const connections = accountingConnections();
     for (const effect of effects) {
       const { row, m } = effect;
       const [inserted] = await ctx.tx.insert(stockLedger).values(row).returning();
       rows.push(inserted!);
+      const recipient = m.type === "HANDOVER_OUT" ? row.ownerEntityId :
+        (m.type === "COMMIT" || m.type === "COMMIT_RELEASE") ? row.sellerEntityId : null;
+      const connection = recipient && connections.get(recipient);
+      if (connection && row.reservationLineId) {
+        await ctx.tx.execute(sql`INSERT INTO accounting_deliveries
+          (id, ledger_id, reservation_line_id, entity_id, destination)
+          VALUES (${createUuidV7()}::uuid, ${inserted!.id}::uuid, ${row.reservationLineId}::uuid,
+                  ${connection.entityId}::uuid, ${connection.destination})`);
+      }
       await ctx.recordAudit({action:"STOCK_MOVEMENT",entityType:"stock_ledger",entityId:row.id!,after:inserted,reason:m.reason,externalDocumentRef:m.documentRef});
       await ctx.emitOutboxEvent({eventType:"STOCK_CHANGED",storefrontId:effect.store?.id,aggregateType:"sku",aggregateId:m.skuId,
         payload:{ledgerId:row.id,type:m.type,poolId:m.poolId,skuId:m.skuId,allocationId:m.allocationId,quantity:m.quantity,unitLost:!!m.cancelLostLine},consumers:effect.store ? ["storefront:"+effect.store.id] : ["inventory"]});
