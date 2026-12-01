@@ -4,7 +4,7 @@ CREATE TABLE storefront_canonical_activations (
   storefront_id uuid NOT NULL REFERENCES storefronts(id) ON DELETE RESTRICT,
   sku_id uuid NOT NULL REFERENCES skus(id) ON DELETE RESTRICT,
   external_id text NOT NULL CHECK (external_id ~ '^(at-[1-9][0-9]*|p-[a-f0-9]{32})$'),
-  slug text NOT NULL CHECK (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+  slug text NOT NULL CHECK (slug ~ '^[a-z0-9-]+$'),
   activated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (storefront_id, sku_id),
   UNIQUE (storefront_id, external_id),
