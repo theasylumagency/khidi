@@ -170,3 +170,44 @@ reservation behavior unchanged. The next activation step must preserve the stabl
 IDs, prices and store overrides, avoid restoring withdrawn legacy content, handle
 slug conflicts, and enforce the regular canonical reservation gates. Do not switch
 the whole catalog merely because the preview is nonempty.
+
+
+### 3D — automatic, irreversible per-product publication
+
+The paired pilot uses `GET /api/v1/storefront/{store}/showcase?mode=hybrid`.
+One repeatable-read snapshot combines only unpromoted visible historical rows
+with currently eligible canonical rows that have completed the handover.
+`source.transition=canonical_v1` and `source.canonical_activated_ids` carry the
+monotonic history. Ordinary showcase readers continue to see only unpromoted
+historical rows, never a legacy fallback after handover.
+
+The receiving store prepares every digest in the ordered canonical gallery and
+then acknowledges it using the existing authenticated POST showcase route and
+a new idempotency key:
+`{"action":"activate_canonical","productId":"at-123","gallery":["canonical/<sha256>.webp"]}`.
+The Hub checks the designated store, current publishability, exact complete
+gallery, identity and URL under the identity and SKU locks. Migration 0072
+adds an append-only per-store/SKU activation registry with unique public ID and
+URL, audit and transactional outbox on insertion. No change to READY or media
+verification. Legacy IDs and safe legacy URLs remain unchanged; native products
+freeze their canonical URL at handover. Conflicting URLs are rejected rather
+than overwriting another product. Review's discontinued decision remains
+effective. When current eligibility or the canonical gallery is lost, the
+activated product disappears until the current canonical projection is valid
+again; its legacy data can never be selected by this contract.
+
+The existing paired staff-handled pay-on-receipt reservation command accepts
+both external ID formats. All requested SKUs, bundle components and own-pool
+allocations are locked in the regular order. Unpromoted mapped rows retain the
+existing pilot policy. Activated rows use the regular canonical eligibility,
+current GEL price floor, actual component quantities and accounting mapping
+snapshots. The entire mixed cart reserves atomically and uses the existing
+controlled fulfillment, cancellation and expiry. Existing reservations and
+payment policy remain unchanged.
+
+Deployment: migrate 0072 as hub_migrator before deploying the Hub; restart Hub
+and its worker, then deploy the receiving store. Do not roll both applications
+back to releases that predate the activation registry after the first handover;
+preserve the registry in every database backup/restore. Use a forward fix to
+avoid resurrecting retired historical data. Test with a genuinely eligible
+product, not by bypassing READY or seeding a production fixture.
