@@ -6,7 +6,7 @@ import { catalogFeedbackEntries as entries, catalogLegacyProducts as products, c
 import { executeIdempotent, withDomainTransaction } from "@khidi/domain";
 import { AppError, createUuidV7 } from "@khidi/shared";
 import { syncCatalogSubmission } from "@khidi/products/catalog-v1-sync";
-import { assigned, lockPilotPhotoWork, pilotBatch, reviewerAssignment } from "./access.ts";
+import { assigned, entryRound, lockPilotPhotoWork, pilotBatch, reviewerAssignment } from "./access.ts";
 import { visibleGalleryPhoto } from "./photo-visibility.ts";
 import { assessments, assortmentStatuses, fieldKeys, fieldProblem, mainPhotoNote, mainPhotoProblem, originals, photoKind, relationKinds, storeLayout,
   type CardDefinition, type Originals, type PhotoKind } from "./fields.ts";
@@ -23,7 +23,7 @@ export const feedbackInput=z.object({productId:z.string().uuid(), revision:z.num
 
 export async function listPilot(db: DbExecutor, principal: AuthenticatedPrincipal, selection?: number | string) {
   const round = typeof selection === "string"
-    ? sql`(SELECT c.round_no FROM catalog_feedback_round_cards c JOIN catalog_legacy_products p ON p.wordpress_id=c.wordpress_id WHERE p.id=${selection})`
+    ? sql`(SELECT max(c.round_no) FROM catalog_feedback_round_cards c JOIN catalog_legacy_products p ON p.wordpress_id=c.wordpress_id WHERE p.id=${selection})`
     : selection ?? sql`(SELECT max(round_no) FROM catalog_feedback_round_cards)`;
   const rows=await db.selectDistinctOn([products.id], {id:products.id,batch:products.batchId,round:cards.round,position:cards.position,
     definition:sql<unknown>`COALESCE((SELECT r.definition FROM catalog_feedback_round_card_revisions r
@@ -33,7 +33,8 @@ export async function listPilot(db: DbExecutor, principal: AuthenticatedPrincipa
     locked:sql<boolean>`(EXISTS (SELECT 1 FROM catalog_feedback_round_closures x WHERE x.round_no=${cards.round})
       OR EXISTS (SELECT 1 FROM catalog_feedback_round_decisions d WHERE d.round_no=${cards.round}))`,
     submitted:entries.submitted,response:entries.response,actor:users.fullName,at:entries.createdAt,snapshot:entries.card})
-    .from(products).innerJoin(cards,eq(cards.wp,products.wordpressId)).leftJoin(entries,eq(entries.productId,products.id))
+    .from(products).innerJoin(cards,eq(cards.wp,products.wordpressId)).leftJoin(entries,and(eq(entries.productId,products.id),
+      sql`${entryRound(sql`${entries.round}`,sql`${products.wordpressId}`)}=${cards.round}`))
     .leftJoin(users,eq(entries.actorId,users.id)).where(and(assigned(db,principal),pilotBatch(db),eq(cards.round,round)))
     .orderBy(asc(products.id),desc(entries.revision));
   const gallery=rows.length ? await db.select({product:links.productId,id:links.photoId,source:photos.sourceUrl,audit:photos.audit}).from(links)
@@ -47,7 +48,7 @@ export async function listPilot(db: DbExecutor, principal: AuthenticatedPrincipa
       facts:snap.facts ?? template.facts, kit:typeof snap.kit==="string" ? [snap.kit] : snap.kit ?? [],
       questions:snap.questions ?? template.questions } : template;
     const assets=gallery.filter(p=>p.product===row.id);
-    const original=snap?.original ?? originals(card,assets.filter(p=>!p.source.startsWith("review:")).map(p=>p.id));
+    const original=snap?.original ?? originals(card,assets.filter(p=>!p.source.startsWith("review:")).map(p=>p.id),assets.map(p=>p.id));
     const parsed=feedbackResponse.safeParse(row.response);
     const photoKinds:Record<string,PhotoKind>=Object.fromEntries(assets.map(p=>[p.id,photoKind((p.audit as Record<string,unknown>|null)?.origin)]));
     return { id:row.id,batch:row.batch,round:row.round,position:row.position,cardRevision:Number(row.cardRevision),card,original,
@@ -91,8 +92,11 @@ export async function savePilot(db: AppDatabase, principal: AuthenticatedPrincip
       const main=fields.photos.value[0];
       if (full && main && mainPhotoProblem(row.photoKinds[main] ?? "PHOTO",main,input.response.mainPhoto))
         throw new AppError("VALIDATION_ERROR","Main photo needs confirmation.");
-      const id=createUuidV7(), revision=input.revision+1;
-      await ctx.tx.insert(entries).values({ id,revision,productId:row.id,actorId:principal.userId,
+      // ADR-022: revisions stay unique per product across rounds; the round check above compares the card's own round.
+      const [{last}={last:0}]=await ctx.tx.select({last:sql<number>`COALESCE(max(${entries.revision}),0)`}).from(entries)
+        .where(eq(entries.productId,row.id));
+      const id=createUuidV7(), revision=Math.max(Number(last),input.revision)+1;
+      await ctx.tx.insert(entries).values({ id,revision,round:row.round,productId:row.id,actorId:principal.userId,
         submitted:input.submit,response:input.response,card:{...row.card,original:row.original,...(row.legacy?{previousFeedback:row.legacy}:{})} });
       if (input.submit) await syncCatalogSubmission(ctx.tx,id);
       const event=input.submit ? "CATALOG_FEEDBACK_SUBMITTED" : "CATALOG_FEEDBACK_DRAFTED";

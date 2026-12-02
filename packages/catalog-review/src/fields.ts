@@ -11,7 +11,11 @@ export const cardDefinition = z.object({
   wp: z.number().int().positive(), type: line, name: line, description: z.string().trim().min(1).max(4000),
   facts: z.array(line).max(32), kit: z.array(line).max(32),
   links: z.array(z.object({ wp: z.number().int().positive(), kind: z.enum(relationKinds) }).strict()).max(32),
-  questions: z.array(z.object({ field: line, prompt: z.string().trim().min(1).max(800) }).strict()).max(8)
+  questions: z.array(z.object({ field: line, prompt: z.string().trim().min(1).max(800),
+    // ADR-022: where a known answer can be added in one click; a facts line reads "label: answer".
+    target: z.object({ field: z.enum(["facts","kit"]), label: line.optional() }).strict().optional() }).strict()).max(8),
+  // ADR-022: an optional proposed photo selection and order; unknown IDs are ignored.
+  photos: z.array(z.string().uuid()).max(32).optional()
 }).strict();
 export type CardDefinition = z.infer<typeof cardDefinition>;
 // Store-page sections the reviewer may reorder; name and photos stay at the top of a product page.
@@ -62,9 +66,15 @@ export const assessments = z.object({ name: fieldReview, description: fieldRevie
   kit: fieldReview, links: fieldReview, photos: fieldReview }).strict();
 export type Assessments = z.infer<typeof assessments>;
 export type Originals = Record<FieldKey,string[]>;
-export function originals(card: CardDefinition, photos: string[]): Originals {
+export function originals(card: CardDefinition, photos: string[], available: string[] = photos): Originals {
+  const proposed = card.photos?.filter((id, i, all) => available.includes(id) && all.indexOf(id) === i);
   return { name:[card.name], description:[card.description], facts:card.facts, kit:card.kit,
-    links:card.links.map(link => link.kind+":"+link.wp), photos };
+    links:card.links.map(link => link.kind+":"+link.wp), photos: proposed?.length ? proposed : photos };
+}
+/** ADR-022: the line a known answer adds to its target field. */
+export function answerLine(target: { field: "facts" | "kit"; label?: string | undefined }, answer: string) {
+  const text = answer.trim().replace(/\s+/gu, " ");
+  return target.field === "facts" && target.label ? target.label + ": " + text : text;
 }
 export function startReview(source: Originals): Assessments {
   return Object.fromEntries(fieldKeys.map(key => [key,{value:source[key],verdict:"",reason:"",unknown:false}])) as Assessments;
@@ -74,6 +84,8 @@ export function fieldProblem(key: FieldKey, f: Assessments[FieldKey], source: st
   const single = key === "name" || key === "description";
   if (single && f.value.length > 1 || f.value.some(v => !v || v.length > (key === "description" ? 4000 : 300))) return true;
   if (!submit) return false;
+  // A fact line with a label must carry a value ("ძრავი:" alone is not a fact).
+  if (key === "facts" && f.value.some(v => !splitFact(v)[1])) return true;
   // Owner decision 2026-11-25: the reason for EDIT/UNNEEDED is optional; a verdict is still required.
   if (!f.verdict) return true;
   if (f.verdict === "UNNEEDED") return f.value.length !== 0 || f.unknown;

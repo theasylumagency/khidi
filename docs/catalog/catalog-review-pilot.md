@@ -195,3 +195,20 @@ If a transfer is interrupted, repeat the file-only preview after resuming it. If
 - Verify approve, reject, edit and defer with notes and history. Check a replay, simultaneous updates, a photo from a different product and unchanged canonical state.
 - Walk through two examples with the reviewer. Use a candidate with a specification conflict and one with a missing or uncertain photo. Confirm wording, comparison and photo selection on a phone and a desktop.
 - Confirm recovery of private originals and previews in a separate restore. The existing restore snapshot includes the review media references. Approve the shared storage permissions, gateway access and release plan before any shared deployment or import.
+
+## Follow-up rounds (ADR-022, 2026-12-02)
+
+A new round may bring back products from earlier rounds. The returning card carries the
+reviewer's own earlier corrections as the proposal, so she confirms them instead of typing them
+again. Earlier rounds, their drafts and submissions stay frozen; the product's latest submission
+is what the editorial view and the store use. A card may pre-select photos (`photos`) and a
+question may name a target (`target: {field: "facts", label}` or `{field: "kit"}`): next to a known
+answer the reviewer adds it to that field with one button. A fact line with a label and no value
+(„ძრავი:“) cannot be finished.
+
+### MQ170GS: 7393 data on the 7171 page (owner, 2026-12-02)
+
+WP 7171 is the record the store's MQ170GS page (at-7171, its URL and price) is mapped to, but the
+reviewer reports that its data was entered by mistake; WP 7393 is the machine that actually sold and
+has no catalog row. Instead of removing the page, the round-3 card for 7171 proposes her own 7393
+corrections. Migration 0074 links her 7393 uploads to the 7171 card so she can select them there.

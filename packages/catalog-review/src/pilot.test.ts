@@ -7,7 +7,7 @@ import { createUuidV7 as uuid } from "@khidi/shared";
 import { getReviewProduct, listReviewProducts, recordReviewDecision, createReviewText } from "./index.ts";
 import { listPilot, savePilot, type FeedbackResponse } from "./pilot.ts";
 import { pilotBaseline } from "./access.ts";
-import { cardDefinition, fieldKeys, startReview, changes, fieldProblem, mainPhotoProblem, photoKind, shortLine, storeLayout } from "./fields.ts";
+import { answerLine, cardDefinition, fieldKeys, originals, startReview, changes, fieldProblem, mainPhotoProblem, photoKind, shortLine, storeLayout } from "./fields.ts";
 import { saveRound,roundDetails } from "./rounds.ts";
 import { lockPilotPhotoWork } from "./access.ts";
 
@@ -196,10 +196,53 @@ it("closes a round early, freezes its drafts and opens the next round without th
       expect(next[0]?.round).toBe(2);
       expect(next.some(r => r.locked)).toBe(false);
       expect((await listPilot(db, admin, 1)).map(r => r.response)).toEqual(frozen.map(r => r.response));
+      // ADR-022: round-one products return in a later round; earlier rounds stay frozen and unchanged.
+      await saveRound(db, admin, uuid(), { action: "CLOSE", round: 2, note: "Return to round one" });
+      const again = { action: "OPEN" as const, round: 2, choice: "KEEP" as const, note: "Re-review round one",
+        cards: items.slice(0, 20).map((p, i) => ({ ...pilotCards[i]!, wp: p.wp, links: [] })) };
+      await expect(saveRound(db, admin, uuid(), { ...again, cards: [...again.cards.slice(0, 19), again.cards[0]!] }))
+        .rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+      await saveRound(db, admin, uuid(), again);
+      const follow = await listPilot(db, person);
+      expect(follow.map(r => r.round)).toEqual(Array(20).fill(3));
+      expect(follow.every(r => !r.locked && !r.submitted && r.revision === 0 && r.response === null)).toBe(true);
+      await expect(lockPilotPhotoWork(db, person, third.id)).resolves.toBeUndefined();
+      const resubmitted = startReview(follow[2]!.original);
+      for (const k of fieldKeys) resubmitted[k].verdict = "OK";
+      const done = await savePilot(db, person, uuid(), { productId: third.id, revision: 0, submit: true, response: { fields: resubmitted,
+        answers: follow[2]!.card.questions.map(() => ({ state: "UNKNOWN", text: "", source: "" })), assortment: "ACTIVE" } });
+      expect(done.body).toMatchObject({ revision: 2 });
+      expect((await savePilot(db, person, uuid(), { productId: first.id, revision: 0, submit: false,
+        response: { ...response, answers: follow[0]!.card.questions.map(() => ({ state: "", text: "", source: "" })) } })).body)
+        .toMatchObject({ revision: 2 });
+      await expect(lockPilotPhotoWork(db, person, third.id)).rejects.toMatchObject({ code: "CONFLICT" });
+      const latest = await listPilot(db, person);
+      expect([latest[0]!.revision, latest[2]!.submitted, latest[2]!.response?.assortment]).toEqual([2, true, "ACTIVE"]);
+      expect((await listPilot(db, admin, 1)).map(r => r.response)).toEqual(frozen.map(r => r.response));
+      expect((await tx.execute<{ round_no: number | null }>(sql`SELECT round_no FROM catalog_feedback_entries
+        WHERE product_id = ${third.id} ORDER BY revision`)).rows.map(r => r.round_no)).toEqual([1, 3]);
+      // An entry written before ADR-022 has no round and belongs to the product's first round.
+      await tx.execute(sql`INSERT INTO catalog_feedback_entries(id,product_id,actor_id,revision,submitted,response,card)
+        VALUES (${uuid()},${second.id},${person.userId},1,true,'{}','{}')`);
+      expect([(await listPilot(db, admin, 1))[1]!.submitted, (await listPilot(db, admin))[1]!.submitted]).toEqual([true, false]);
+      await expect(lockPilotPhotoWork(db, person, second.id)).resolves.toBeUndefined();
       throw rollback;
     })).rejects.toBe(rollback);
   } finally { await migrator.close(); }
 },30000);
+
+it("pre-selects proposed photos and turns a known answer into one field line", () => {
+  const [a, b, c] = ["018f0000-0000-7000-8000-00000000000a", "018f0000-0000-7000-8000-00000000000b", "018f0000-0000-7000-8000-00000000000c"];
+  const card = cardDefinition.parse({ wp: 1, type: "ტიპი", name: "სახელი", description: "აღწერა", facts: [], kit: [], links: [],
+    questions: [{ field: "ზეთი", prompt: "რა ზეთი?", target: { field: "facts", label: "ზეთი" } }], photos: [c, uuid(), a, c] });
+  expect(originals(card, [a, b], [a, b, c]).photos).toEqual([c, a]);
+  expect(originals({ ...card, photos: [uuid()] }, [a, b], [a, b, c]).photos).toEqual([a, b]);
+  expect(originals({ ...card, photos: undefined }, [a, b]).photos).toEqual([a, b]);
+  expect(answerLine({ field: "facts", label: "ზეთი" }, " 10W-40,\n 1 ლ ")).toBe("ზეთი: 10W-40, 1 ლ");
+  expect(answerLine({ field: "kit" }, "ჯაჭვი")).toBe("ჯაჭვი");
+  const fact = (value: string[]) => fieldProblem("facts", { value, verdict: "EDIT", reason: "", unknown: false }, ["ძრავი: 4T"], true);
+  expect([fact(["ძრავი:  "]), fact(["ველი:"]), fact(["ძრავი: ორტაქტიანი"]), fact(["თავისუფალი ტექსტი"])]).toEqual([true, true, false, false]);
+});
 
 it("counts a reordering separately from insertions and rejects reverted edits",()=>{
   expect(changes("facts",["A","B","C"],["new","C","A","B"])).toEqual({added:["new"],removed:[],moved:["C (3 → 2)"]});

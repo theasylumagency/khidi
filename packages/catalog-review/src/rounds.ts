@@ -32,11 +32,12 @@ function hasProposal(db:DbExecutor) {
 }
 export async function nextCandidates(db:DbExecutor,principal:AuthenticatedPrincipal,rows:PilotRow[]) {
   if (principal.role!=="ADMIN" || !rows[0]) return [];
-  const found=await db.select({wp:products.wordpressId,baseline:products.baseline}).from(products)
-    .where(and(eq(products.batchId,rows[0].batch),hasProposal(db),
-      sql`NOT EXISTS (SELECT 1 FROM catalog_feedback_round_cards c WHERE c.wordpress_id=${products.wordpressId})`))
-    .orderBy(asc(products.wordpressId));
-  return found.map(p=>({wp:p.wp,name:String(p.baseline["არსებული სახელი"] ?? "")}));
+  // ADR-022: products from earlier rounds may return; the template still starts with unused products.
+  const reviewed=sql<boolean>`EXISTS (SELECT 1 FROM catalog_feedback_round_cards c WHERE c.wordpress_id=${products.wordpressId})`;
+  const found=await db.select({wp:products.wordpressId,baseline:products.baseline,reviewed}).from(products)
+    .where(and(eq(products.batchId,rows[0].batch),hasProposal(db)))
+    .orderBy(reviewed,asc(products.wordpressId));
+  return found.map(p=>({wp:p.wp,name:String(p.baseline["არსებული სახელი"] ?? ""),reviewed:Boolean(p.reviewed)}));
 }
 /** Called under the exclusive round lock, before freezing a round. Provider results must be retained. */
 async function requireSettledPhotoWork(db:DbExecutor,rows:PilotRow[]) {
@@ -73,10 +74,10 @@ export async function saveRound(db:AppDatabase,principal:AuthenticatedPrincipal,
         const ids=input.cards.map(c=>c.wp);
         const available=await ctx.tx.select({wp:products.wordpressId}).from(products)
           .where(and(eq(products.batchId,first.batch),inArray(products.wordpressId,ids),hasProposal(ctx.tx)));
-        const reused=await ctx.tx.select({wp:cards.wp}).from(cards).where(inArray(cards.wp,ids)).limit(1);
-        if (available.length!==20 || reused.length || input.cards.some(c=>
+        // ADR-022: a product reviewed in an earlier round may return; it appears once in the new round.
+        if (new Set(ids).size!==20 || available.length!==20 || input.cards.some(c=>
           new Set(c.links.map(l=>l.wp)).size!==c.links.length || c.links.some(l=>l.wp===c.wp || !ids.includes(l.wp))))
-          throw new AppError("VALIDATION_ERROR","Choose twenty distinct unused products and valid peers.");
+          throw new AppError("VALIDATION_ERROR","Choose twenty distinct products and valid peers.");
         await requireSettledPhotoWork(ctx.tx,rows);
         await ctx.tx.insert(decisions).values({round:input.round,actor:principal.userId,choice:input.choice,note:input.note});
         await ctx.tx.insert(cards).values(input.cards.map((card,i)=>({round:input.round+1,position:i+1,wp:card.wp,definition:card})));

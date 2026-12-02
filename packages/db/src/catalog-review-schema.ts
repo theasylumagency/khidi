@@ -30,6 +30,8 @@ export const catalogFeedbackClosures = pgTable("catalog_feedback_round_closures"
 export const catalogFeedbackEntries = pgTable("catalog_feedback_entries", {
   id: uuid("id").primaryKey(), productId: uuid("product_id").notNull(), actorId: uuid("actor_id").notNull(),
   revision: integer("revision").notNull(), submitted: boolean("submitted").notNull(),
+  /** ADR-022: the round the entry belongs to; NULL for entries written before follow-up rounds (the product's first round). */
+  round: integer("round_no"),
   response: jsonb("response").notNull(), card: jsonb("card").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
 });
