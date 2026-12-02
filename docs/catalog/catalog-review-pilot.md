@@ -205,3 +205,10 @@ is what the editorial view and the store use. A card may pre-select photos (`pho
 question may name a target (`target: {field: "facts", label}` or `{field: "kit"}`): next to a known
 answer the reviewer adds it to that field with one button. A fact line with a label and no value
 („ძრავი:“) cannot be finished.
+
+### MQ170GS: 7393 data on the 7171 page (owner, 2026-12-02)
+
+WP 7171 is the record the store's MQ170GS page (at-7171, its URL and price) is mapped to, but the
+reviewer reports that its data was entered by mistake; WP 7393 is the machine that actually sold and
+has no catalog row. Instead of removing the page, the round-3 card for 7171 proposes her own 7393
+corrections. Migration 0074 links her 7393 uploads to the 7171 card so she can select them there.
