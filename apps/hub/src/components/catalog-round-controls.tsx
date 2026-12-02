@@ -4,13 +4,13 @@ import { useRouter } from "next/navigation";
 import { t, type TranslationKey } from "@khidi/i18n";
 import { cardDefinition,roundQuestions,type CardDefinition } from "@khidi/catalog-review/fields";
 
-export function RoundControls({round,mode,candidates=[]}:{round:number;mode:"survey"|"release"|"close";candidates?:{wp:number;name:string}[]}) {
+export function RoundControls({round,mode,candidates=[]}:{round:number;mode:"survey"|"release"|"close";candidates?:{wp:number;name:string;reviewed?:boolean}[]}) {
   const router=useRouter(), [answers,setAnswers]=useState(["","",""]),[choice,setChoice]=useState(""),
     [note,setNote]=useState(""),[cards,setCards]=useState<CardDefinition[]>([]),[message,setMessage]=useState<TranslationKey>(),
     [busy,setBusy]=useState(false),[confirmed,setConfirmed]=useState(false);
   const last=useRef({payload:"",key:""}), pending=useRef(false);
   function template() {
-    const draft=candidates.slice(0,20).map(p=>({...p,type:"",description:"",facts:[],kit:[],links:[],questions:[]}));
+    const draft=candidates.filter(p=>!p.reviewed).slice(0,20).map(({wp,name})=>({wp,name,type:"",description:"",facts:[],kit:[],links:[],questions:[]}));
     const url=URL.createObjectURL(new Blob([JSON.stringify(draft,null,2)],{type:"application/json"}));
     const a=document.createElement("a");a.href=url;a.download="catalog-round-"+(round+1)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
@@ -43,7 +43,7 @@ export function RoundControls({round,mode,candidates=[]}:{round:number;mode:"sur
       mode==="survey"?<><p>{t("fields.surveyOptional")}</p>{roundQuestions.map((q,i)=><label key={q}>{q}<textarea required maxLength={1600} value={answers[i]}
         onChange={e=>setAnswers(answers.map((a,n)=>n===i?e.target.value:a))}/></label>)}</>:<>
         <p>{t("fields.openHelp")}</p><details><summary>{t("fields.chooseAll")} ({candidates.length})</summary><ul>
-          {candidates.map(p=><li key={p.wp}>#{p.wp} · {p.name}</li>)}</ul></details>
+          {candidates.map(p=><li key={p.wp}>#{p.wp} · {p.name}{p.reviewed && <> · {t("fields.reviewedBefore")}</>}</li>)}</ul></details>
         <button type="button" onClick={template}>{t("fields.template")}</button>
         <label>{t("fields.load")}<input type="file" accept="application/json,.json" onChange={e=>void load(e.target.files?.[0])}/></label>
         {!!cards.length && <details><summary>{t("fields.round")} · {cards.length}</summary><ol>{cards.map(c=><li key={c.wp}>#{c.wp} · {c.name}</li>)}</ol></details>}

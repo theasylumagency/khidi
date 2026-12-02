@@ -31,8 +31,11 @@ function projectEditorialSpecs(b: Baseline, facts: string[], publicText: (value:
     const matched = matches.length === 1 ? matches[0] : undefined;
     const key = matched && !used.has(matched.key) ? matched.key : "editorial_" + (index + 1);
     used.add(key);
-    // Review confirms the wording, not the original machine-parsed numeric value.
-    return [{ key, label, value, source: "editorial" }];
+    // Review confirms the wording, not the original machine-parsed numeric value. When the reviewer kept the
+    // baseline value word for word, its parsed number cannot contradict her, so numeric filters keep working.
+    const kept = matched && key === matched.key && matched.value.trim() === value && typeof matched.num === "number";
+    return [{ key, label, value, source: "editorial",
+      ...(kept ? { num: matched.num, num_max: matched.num_max ?? null, unit: matched.unit ?? null } : {}) }];
   });
 }
 

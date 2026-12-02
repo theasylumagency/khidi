@@ -286,6 +286,9 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         const removed = projectShowcaseProduct(legacyBaseline,
           { facts: [], kit: [], links: [], photos: [] }, [], null);
         expect(removed).toMatchObject({ specs: [], features: [], attributes: {}, kit: [], editorial_links: [], media: [], photo_selection_pending: false });
+        // A value kept word for word keeps its parsed number for numeric filters (ADR-022 follow-up).
+        expect(projectShowcaseProduct(legacyBaseline, { facts: ["სიმძლავრე: 5"] }, [], null)?.specs)
+          .toEqual([{ key: "power_hp", label: "სიმძლავრე", value: "5", source: "editorial", num: 5, num_max: null, unit: "hp" }]);
         await tx.execute(sql`UPDATE skus SET lifecycle_state='INTAKE', reverification_required=false WHERE id=${f.sku.id}`);
         await tx.execute(sql`UPDATE accounting_mappings SET active=false WHERE sku_id=${f.sku.id}`);
         expect((await storefrontCatalogV1(tx, f.store.id)).products).toHaveLength(0);

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { FeedbackResponse, PilotRow } from "@khidi/catalog-review";
-import { assortmentStatuses, fieldKeys, fieldProblem, mainPhotoProblem, relationKinds, sameValues, shortLine, splitFact, startReview, storeSections,
+import { answerLine, assortmentStatuses, fieldKeys, fieldProblem, mainPhotoProblem, relationKinds, sameValues, shortLine, splitFact, startReview, storeSections,
   type Assessments, type FieldKey, type MainPhotoNote, type PhotoKind, type StoreLayout } from "@khidi/catalog-review/fields";
 import { t, type TranslationKey } from "@khidi/i18n";
 import { useLightbox } from "./photo-lightbox.tsx";
@@ -172,6 +172,7 @@ export function CatalogStoreReview({ row, photos, peers, next, old, studio }: {
     const f = fields[k];
     if (!f.verdict) problems.push({ field: k, key: f.unknown ? "store.problem.unknownOnly" : editing === k ? "store.problem.notChanged" : "store.problem.rate" });
   }
+  if (!retired && fields.facts.value.some(v => !splitFact(v)[1])) problems.push({ field: "facts", key: "store.problem.emptyFact" });
   if (!retired) response.answers.forEach((a, question) => {
     const key: TranslationKey | null = !a.state ? "store.problem.answerState" : a.state !== "KNOWN" ? null
       : !a.text.trim() ? "store.problem.answerText" : !a.source.trim() ? "store.problem.answerSource" : null;
@@ -316,7 +317,12 @@ export function CatalogStoreReview({ row, photos, peers, next, old, studio }: {
                 {a.state === "KNOWN" && <><textarea aria-label={t("pilot.answer")} maxLength={1600} rows={2} value={a.text} onChange={e => set({ text: e.target.value })}/>
                   <small>{t("pilot.sourcePrompt")}</small>
                   <div className="store-strip">{(["plate", "manual", "box", "experience"] as const).map(s => <button key={s} type="button" data-verdict="EDIT"
-                    aria-pressed={a.source === t(`pilot.${s}`)} onClick={() => set({ source: a.source === t(`pilot.${s}`) ? "" : t(`pilot.${s}`) })}>{t(`pilot.${s}`)}</button>)}</div></>}
+                    aria-pressed={a.source === t(`pilot.${s}`)} onClick={() => set({ source: a.source === t(`pilot.${s}`) ? "" : t(`pilot.${s}`) })}>{t(`pilot.${s}`)}</button>)}</div>
+                  {q.target && a.text.trim() && (() => { const target = q.target, line = answerLine(target, a.text), list = values[target.field];
+                    const at = target.label ? list.findIndex(v => splitFact(v)[0] === target.label) : -1, added = list.includes(line);
+                    return <button type="button" className="store-answer-add" disabled={added || busy}
+                      onClick={() => setValues(target.field, at >= 0 ? list.map((v, n) => n === at ? line : v) : [...list, line])}>
+                      {t(added ? "store.answerAdded" : target.field === "kit" ? "store.answerToKit" : "store.answerToFacts")}: {line}</button>; })()}</>}
                 {a.state === "UNKNOWN" && <input aria-label={t("pilot.missingEvidence")} placeholder={t("pilot.missingEvidence")} maxLength={1600} value={a.text}
                   onChange={e => set({ text: e.target.value })}/>}
               </div>; })}

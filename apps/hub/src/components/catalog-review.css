@@ -357,6 +357,8 @@
 .store-dots i[data-v=UNNEEDED] { background: #8a8f8c; } .store-dots i[data-v=UNKNOWN] { background: #b9473a; }
 .store-question { border-top: 1px solid #e1e6df; padding-top: .55rem; display: grid; gap: .35rem; }
 .store-question p { margin: 0; } .store-question small { color: #53685a; }
+.store-answer-add { justify-self: start; min-height: 44px; padding: .4rem .8rem; border: 1px solid #2f6b45; border-radius: 6px; background: #f2f8f3; color: #1f4d31; text-align: left; }
+.store-answer-add:disabled { border-color: #c9d3cb; background: #f6f7f6; color: #53685a; }
 .store-question textarea, .store-question input, .store-missing textarea, .store-input, .store-rows input, .store-rows select, .store-reason {
   box-sizing: border-box; width: 100%; min-height: 40px; padding: .45rem; font: inherit; border: 1px solid #85978a; border-radius: .35rem; background: white; }
 .store-old p { white-space: pre-line; overflow-wrap: anywhere; margin: 0; font-size: .92rem; }

@@ -81,6 +81,13 @@ it("syncs only submitted, confirmed fields to the mapped SKU and preserves canon
         expect(
           (await tx.execute(sql`SELECT * FROM sku_content_approvals WHERE sku_id=${sku.id}`)).rows
         ).toHaveLength(0);
+        // ADR-022: a later round's submission becomes the editorial authority; the earlier one stays as history.
+        const later = { ...response, fields: { ...fields, name: { ...fields.name, value: ["მეორედ გადახედილი სახელი"] } } };
+        await tx.execute(sql`INSERT INTO catalog_feedback_entries(id,product_id,actor_id,revision,round_no,submitted,response,card)
+          VALUES (${uuid()},${review},${actor},3,2,true,${JSON.stringify(later)}::jsonb,'{}')`);
+        expect(await readCatalogEditorial(tx, sku.id)).toMatchObject({
+          revision: 3, approved_fields: { name: ["მეორედ გადახედილი სახელი"] }
+        });
         throw rollback;
       })
     ).rejects.toBe(rollback);
