@@ -14,10 +14,10 @@ function verdict(v:Assessments[FieldKey]["verdict"]) {return t(v==="OK"?"fields.
 
 export function PilotQueue({rows,details,admin=false}:{rows:PilotRow[];details:Details;admin?:boolean}) {
   const done=rows.filter(r=>r.submitted).length, first=rows[0]!, closed=first.locked;
-  const finished=done===20 || Boolean(details.closure);
+  const finished=done===rows.length || Boolean(details.closure);
   const next=closed ? undefined : rows.find(r=>!r.submitted && r.revision) ?? rows.find(r=>!r.submitted);
-  return <section className="catalog-review pilot"><h1>{t("pilot.title")}</h1><p>{t("fields.round")} {first.round} · {t("pilot.progress")} {done} / 20</p>
-    <progress value={done} max={20}/><div className="review-actions">{next && <Link className="review-button pilot-primary" href={"/review/"+next.id}>
+  return <section className="catalog-review pilot"><h1>{t("pilot.title")}</h1><p>{t("fields.round")} {first.round} · {t("pilot.progress")} {done} / {rows.length}</p>
+    <progress value={done} max={rows.length}/><div className="review-actions">{next && <Link className="review-button pilot-primary" href={"/review/"+next.id}>
       {t(done || next.revision?"pilot.resume":"pilot.begin")}</Link>}<Link href={"/review/results?round="+first.round}>{t("pilot.overview")}</Link></div>
     {closed && details.closure && <p className="pilot-notice">{t("pilot.closed")}</p>}
     {finished && !details.decision && <><p className="pilot-notice">{t("fields.nextPending")}</p>{first.canWrite && !admin && !details.survey && <RoundControls round={first.round} mode="survey"/>}</>}
@@ -52,7 +52,7 @@ export function PilotProduct({row,rows,result}:{row:PilotRow;rows:PilotRow[];res
   const values=Object.fromEntries(fieldKeys.map(k=>[k,row.response?.fields[k].value ?? row.original[k]])) as Record<FieldKey,string[]>;
   return <article className="catalog-review pilot"><Link href="/review">← {t("pilot.back")}</Link>
     {row.locked && !row.submitted && <p className="pilot-notice">{t("pilot.closed")}</p>}
-    <header><small>{t("fields.round")} {row.round} · {row.position} / 20 · #{row.card.wp}</small><h1>{row.response?.fields.name.value[0] ?? row.card.name}</h1></header>
+    <header><small>{t("fields.round")} {row.round} · {row.position} / {rows.length} · #{row.card.wp}</small><h1>{row.response?.fields.name.value[0] ?? row.card.name}</h1></header>
     <details className="review-source-notes"><summary>{t("pilot.source")}</summary>{["არსებული სახელი","არსებული მოკლე აღწერა","არსებული სრული აღწერა"].map(k=>
       old[k]?<p className="pilot-original" key={k}>{String(old[k])}</p>:null)}</details>
     {!!row.card.links.length && <details className="review-source-notes"><summary>{t("pilot.peers")}</summary><p>{t("pilot.peerHelp")}</p>
@@ -72,13 +72,13 @@ export function PilotResults({rows,details,admin,candidates,type,current}:{rows:
   const first=rows[0];if(!first) return <p>{t("pilot.none")}</p>;
   const completed=rows.filter(r=>r.submitted), subset=completed.filter(r=>!type || r.card.type===type);
   const drafts=pilotDrafts(rows).filter(r=>!type || r.card.type===type);
-  const closure=details.closure, finished=completed.length===20 || Boolean(closure);
+  const closure=details.closure, finished=completed.length===rows.length || Boolean(closure);
   // Assortment status across saved cards, finished or not: it is the reviewer's statement about the product, not a verdict.
   const assortment=assortmentStatuses.map(s=>[s,rows.filter(r=>(!type || r.card.type===type) && r.response?.assortment===s).length] as const)
     .filter(([,n])=>n>0).map(([s,n])=>t(`store.assortment.${s}`)+" "+n);
   return <section className="catalog-review pilot"><Link href="/review">← {t("pilot.back")}</Link><h1>{t("pilot.report")}</h1>
     <nav className="review-actions">{Array.from({length:current},(_,i)=><Link key={i} aria-current={i+1===first.round?"page":undefined}
-      href={"/review/results?round="+(i+1)}>{t("fields.round")} {i+1}</Link>)}</nav><p>{t("pilot.progress")} · {completed.length} / 20</p>
+      href={"/review/results?round="+(i+1)}>{t("fields.round")} {i+1}</Link>)}</nav><p>{t("pilot.progress")} · {completed.length} / {rows.length}</p>
     {closure && <p className="pilot-notice"><strong>{t("fields.closed")}</strong> · {closure.createdAt.toLocaleDateString("ka-GE",{timeZone:"Asia/Tbilisi"})}
       {" · "}{t("fields.closedCounts")}: {closure.submitted} / {closure.drafts} / {closure.untouched}<br/>{closure.note}</p>}
     <a className="review-button" href={"/api/catalog-review/results?round="+first.round}>{t("fields.download")}</a>
@@ -95,7 +95,7 @@ export function PilotResults({rows,details,admin,candidates,type,current}:{rows:
       finished && admin?<RoundControls round={first.round} mode="release" candidates={candidates}/>:null}
     {/* The closing answers are the reviewer's own; an administrator records verbal answers in the decision note. */}
     {finished && !details.survey && !details.decision && first.canWrite && !admin && <RoundControls round={first.round} mode="survey"/>}
-    {admin && !finished && !details.decision && rows.length===20 && <RoundControls round={first.round} mode="close"/>}
+    {admin && !finished && !details.decision && rows.length>0 && <RoundControls round={first.round} mode="close"/>}
     {assortment.length>0 && <p>{t("store.assortment")}: {assortment.join(" · ")}</p>}
     <h2>{t("pilot.summary")}</h2>{subset.map(r=><details key={r.id} className="review-source-notes"><summary>{r.card.name} · #{r.card.wp}</summary><RecordedFeedback row={r}/></details>)}
     {drafts.length>0 && <section className="pilot-drafts"><h2>{t("pilot.drafts")} · {drafts.length}</h2><p>{t(first.locked ? "pilot.draftsHelpClosed" : "pilot.draftsHelp")}</p>

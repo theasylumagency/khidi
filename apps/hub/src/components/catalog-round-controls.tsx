@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { t, type TranslationKey } from "@khidi/i18n";
-import { cardDefinition,roundQuestions,type CardDefinition } from "@khidi/catalog-review/fields";
+import { cardDefinition,roundLimit,roundQuestions,type CardDefinition } from "@khidi/catalog-review/fields";
 
 export function RoundControls({round,mode,candidates=[]}:{round:number;mode:"survey"|"release"|"close";candidates?:{wp:number;name:string;reviewed?:boolean}[]}) {
   const router=useRouter(), [answers,setAnswers]=useState(["","",""]),[choice,setChoice]=useState(""),
@@ -10,14 +10,14 @@ export function RoundControls({round,mode,candidates=[]}:{round:number;mode:"sur
     [busy,setBusy]=useState(false),[confirmed,setConfirmed]=useState(false);
   const last=useRef({payload:"",key:""}), pending=useRef(false);
   function template() {
-    const draft=candidates.filter(p=>!p.reviewed).slice(0,20).map(({wp,name})=>({wp,name,type:"",description:"",facts:[],kit:[],links:[],questions:[]}));
+    const draft=candidates.filter(p=>!p.reviewed).slice(0,roundLimit).map(({wp,name})=>({wp,name,type:"",description:"",facts:[],kit:[],links:[],questions:[]}));
     const url=URL.createObjectURL(new Blob([JSON.stringify(draft,null,2)],{type:"application/json"}));
     const a=document.createElement("a");a.href=url;a.download="catalog-round-"+(round+1)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   async function load(file?:File) {
     setCards([]);setMessage(undefined);if (!file) return;
-    try {if(file.size>500*1024) throw Error(); const parsed=cardDefinition.array().length(20).parse(JSON.parse(await file.text()));
-      const ids=new Set(parsed.map(c=>c.wp));if(ids.size!==20 || parsed.some(c=>!candidates.some(p=>p.wp===c.wp) ||
+    try {if(file.size>500*1024) throw Error(); const parsed=cardDefinition.array().min(1).max(roundLimit).parse(JSON.parse(await file.text()));
+      const ids=new Set(parsed.map(c=>c.wp));if(ids.size!==parsed.length || parsed.some(c=>!candidates.some(p=>p.wp===c.wp) ||
         c.links.some(l=>l.wp===c.wp || !ids.has(l.wp)))) throw Error();setCards(parsed);
     } catch {setMessage("fields.invalidFile");}
   }
@@ -50,6 +50,6 @@ export function RoundControls({round,mode,candidates=[]}:{round:number;mode:"sur
         <label>{t("fields.verdict")}<select required value={choice} onChange={e=>setChoice(e.target.value)}><option value="">{t("fields.select")}</option>
           <option value="KEEP">{t("fields.keep")}</option><option value="CHANGE">{t("fields.change")}</option></select></label>
         <label>{t("fields.schemaNote")}<textarea required maxLength={1600} value={note} onChange={e=>setNote(e.target.value)}/></label></>}
-      <button className="review-button pilot-primary" type="submit" disabled={busy || (mode==="survey"?answers.some(a=>!a.trim()):mode==="close"?!confirmed || !note.trim():cards.length!==20 || !choice || !note.trim())}>
+      <button className="review-button pilot-primary" type="submit" disabled={busy || (mode==="survey"?answers.some(a=>!a.trim()):mode==="close"?!confirmed || !note.trim():!cards.length || !choice || !note.trim())}>
         {t(mode==="survey"?"fields.sendSurvey":mode==="close"?"fields.closeSend":"fields.open")}</button></fieldset>{message && <p role="status">{t(message)}</p>}</form>;
 }
