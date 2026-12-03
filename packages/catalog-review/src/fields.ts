@@ -1,4 +1,6 @@
 import { z } from "zod";
+/** ADR-023: the largest round an administrator can open (earlier rounds had twenty cards). */
+export const roundLimit = 50;
 export const fieldKeys = ["name","description","facts","kit","links","photos"] as const;
 export type FieldKey = typeof fieldKeys[number];
 // Whether the store still sells the product (owner decision 2026-11-26). DISCONTINUED needs no field verdicts.

@@ -8,7 +8,7 @@ import { getReviewProduct, listReviewProducts, recordReviewDecision, createRevie
 import { listPilot, savePilot, type FeedbackResponse } from "./pilot.ts";
 import { pilotBaseline } from "./access.ts";
 import { answerLine, cardDefinition, fieldKeys, originals, startReview, changes, fieldProblem, mainPhotoProblem, photoKind, shortLine, storeLayout } from "./fields.ts";
-import { saveRound,roundDetails } from "./rounds.ts";
+import { saveRound,roundAction,roundDetails,roundFinished } from "./rounds.ts";
 import { lockPilotPhotoWork } from "./access.ts";
 
 it("keeps all twenty responses, rejects the twenty-first and never releases on report view", async () => {
@@ -226,6 +226,18 @@ it("closes a round early, freezes its drafts and opens the next round without th
         VALUES (${uuid()},${second.id},${person.userId},1,true,'{}','{}')`);
       expect([(await listPilot(db, admin, 1))[1]!.submitted, (await listPilot(db, admin))[1]!.submitted]).toEqual([true, false]);
       await expect(lockPilotPhotoWork(db, person, second.id)).resolves.toBeUndefined();
+      // ADR-023: a round holds as many cards as were opened, up to fifty; closure counts its own cards.
+      await saveRound(db, admin, uuid(), { action: "CLOSE", round: 3, note: "Smaller sets from now on" });
+      expect((await roundDetails(db, await listPilot(db, admin, 3))).closure).toMatchObject({ submitted: 1, drafts: 1, untouched: 18 });
+      const small = { action: "OPEN" as const, round: 3, choice: "CHANGE" as const, note: "Two cards",
+        cards: items.slice(20, 22).map(p => ({ ...pilotCards[0]!, wp: p.wp, links: [] })) };
+      expect(roundAction.safeParse({ ...small, cards: Array.from({ length: 51 }, () => small.cards[0]) }).success).toBe(false);
+      await saveRound(db, admin, uuid(), small);
+      const pair = await listPilot(db, person);
+      expect(pair.map(r => [r.round, r.position])).toEqual([[4, 1], [4, 2]]);
+      expect(roundFinished(pair, null)).toBe(false);
+      await saveRound(db, admin, uuid(), { action: "CLOSE", round: 4, note: "Closing a two-card set" });
+      expect((await roundDetails(db, await listPilot(db, admin, 4))).closure).toMatchObject({ submitted: 0, drafts: 0, untouched: 2 });
       throw rollback;
     })).rejects.toBe(rollback);
   } finally { await migrator.close(); }

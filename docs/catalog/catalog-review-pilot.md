@@ -212,3 +212,13 @@ WP 7171 is the record the store's MQ170GS page (at-7171, its URL and price) is m
 reviewer reports that its data was entered by mistake; WP 7393 is the machine that actually sold and
 has no catalog row. Instead of removing the page, the round-3 card for 7171 proposes her own 7393
 corrections. Migration 0074 links her 7393 uploads to the 7171 card so she can select them there.
+
+### Round 3 findings (2026-12-03)
+
+All twenty follow-up cards were submitted in about 32 minutes of active work (median about 1.5
+minutes per card). The reviewer confirmed her own corrections, settled the MQ170GS identity (the
+7171 page keeps 7393's data, temporarily out of stock) and discontinued 7299, 7296 and 8135. She used
+the answer-to-field button once (7171 oil) out of six known answers that could have become a line;
+the others stayed as answers. The card now lists such answers before finishing, with one button that
+adds them all, and asks once more before finishing without them. It never blocks: some answers say a
+value should not be shown (7362 blade length, 8014 engine oil).

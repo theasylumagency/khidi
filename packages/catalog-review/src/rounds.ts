@@ -6,7 +6,7 @@ import { catalogFeedbackCards as cards, catalogFeedbackSurveys as surveys, catal
   type AppDatabase, type DbExecutor } from "@khidi/db";
 import { executeIdempotent, withDomainTransaction } from "@khidi/domain";
 import { AppError } from "@khidi/shared";
-import { cardDefinition } from "./fields.ts";
+import { cardDefinition, roundLimit } from "./fields.ts";
 import { listPilot, type PilotRow } from "./pilot.ts";
 import { visiblePhotoWork } from "./photo-visibility.ts";
 
@@ -14,11 +14,11 @@ const round=z.number().int().positive();
 const reason=z.string().trim().min(1).max(1600);
 export const roundAction=z.discriminatedUnion("action",[
   z.object({action:z.literal("SURVEY"),round,answers:z.array(reason).length(3)}).strict(),
-  z.object({action:z.literal("OPEN"),round,choice:z.enum(["KEEP","CHANGE"]),note:reason,cards:z.array(cardDefinition).length(20)}).strict(),
+  z.object({action:z.literal("OPEN"),round,choice:z.enum(["KEEP","CHANGE"]),note:reason,cards:z.array(cardDefinition).min(1).max(roundLimit)}).strict(),
   z.object({action:z.literal("CLOSE"),round,note:reason}).strict()
 ]);
-/** ADR-017: a round moves on when all twenty cards are submitted or an administrator closed it early. */
-export const roundFinished=(rows:PilotRow[],closure:unknown)=>Boolean(closure) || rows.length===20 && rows.every(r=>r.submitted);
+/** ADR-017/ADR-023: a round moves on when all of its cards are submitted or an administrator closed it early. */
+export const roundFinished=(rows:PilotRow[],closure:unknown)=>Boolean(closure) || rows.length>0 && rows.every(r=>r.submitted);
 export async function roundDetails(db:DbExecutor, rows:PilotRow[]) {
   if (!rows.length) return {survey:null,decision:null,closure:null};
   const first=rows[0]!;
@@ -62,10 +62,10 @@ export async function saveRound(db:AppDatabase,principal:AuthenticatedPrincipal,
       if (decision) throw new AppError("CONFLICT","Round already decided.");
       if (input.action==="CLOSE") {
         const submitted=rows.filter(r=>r.submitted).length, drafts=rows.filter(r=>!r.submitted && r.revision>0).length;
-        if (rows.length!==20 || closure || submitted===20) throw new AppError("CONFLICT","Round cannot be closed early.");
+        if (!rows.length || closure || submitted===rows.length) throw new AppError("CONFLICT","Round cannot be closed early.");
         await requireSettledPhotoWork(ctx.tx,rows);
         await ctx.tx.insert(closures).values({round:input.round,batchId:first.batch,actor:principal.userId,note:input.note,
-          submitted,drafts,untouched:20-submitted-drafts});
+          submitted,drafts,untouched:rows.length-submitted-drafts});
       } else if (!roundFinished(rows,closure)) throw new AppError("CONFLICT","Complete or close the round first.");
       else if (input.action==="SURVEY") {
         if (survey) throw new AppError("CONFLICT","Survey already submitted.");
@@ -75,9 +75,9 @@ export async function saveRound(db:AppDatabase,principal:AuthenticatedPrincipal,
         const available=await ctx.tx.select({wp:products.wordpressId}).from(products)
           .where(and(eq(products.batchId,first.batch),inArray(products.wordpressId,ids),hasProposal(ctx.tx)));
         // ADR-022: a product reviewed in an earlier round may return; it appears once in the new round.
-        if (new Set(ids).size!==20 || available.length!==20 || input.cards.some(c=>
+        if (new Set(ids).size!==ids.length || available.length!==ids.length || input.cards.some(c=>
           new Set(c.links.map(l=>l.wp)).size!==c.links.length || c.links.some(l=>l.wp===c.wp || !ids.includes(l.wp))))
-          throw new AppError("VALIDATION_ERROR","Choose twenty distinct products and valid peers.");
+          throw new AppError("VALIDATION_ERROR","Choose distinct products and valid peers.");
         await requireSettledPhotoWork(ctx.tx,rows);
         await ctx.tx.insert(decisions).values({round:input.round,actor:principal.userId,choice:input.choice,note:input.note});
         await ctx.tx.insert(cards).values(input.cards.map((card,i)=>({round:input.round+1,position:i+1,wp:card.wp,definition:card})));

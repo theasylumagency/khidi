@@ -163,6 +163,11 @@ export function CatalogStoreReview({ row, photos, peers, next, old, studio }: {
   const setValues = (field: FieldKey, value: string[]) =>
     setField(field, { ...fields[field], value, verdict: sameValues(row.original[field], value) ? "" : "EDIT" });
   const values = Object.fromEntries(fieldKeys.map(k => [k, fields[k].value])) as Record<FieldKey, string[]>;
+  // ADR-022: a known answer with a target becomes one line; a line with the same label is replaced.
+  const withAnswer = (list: string[], target: { field: "facts" | "kit"; label?: string | undefined }, text: string) => {
+    const line = answerLine(target, text), at = target.label ? list.findIndex(v => splitFact(v)[0] === target.label) : -1;
+    return list.includes(line) ? list : at >= 0 ? list.map((v, n) => n === at ? line : v) : [...list, line];
+  };
   // Every condition that blocks finishing, named by field or question, so the reviewer can go straight to it.
   // The rules match the server's submit validation; only the guidance is richer.
   const problems: Problem[] = [];
@@ -182,6 +187,20 @@ export function CatalogStoreReview({ row, photos, peers, next, old, studio }: {
   const mainNote = response.mainPhoto?.photoId === mainId ? response.mainPhoto : undefined;
   if (!retired && mainPhotoProblem(mainKind, mainId, mainNote)) problems.push({ field: "photos", key: "store.mainConfirm" });
   const openFields = new Set(problems.map(p => p.field)), openQuestions = new Set(problems.map(p => p.question));
+  // Known answers that could still go into their field; finishing reminds the reviewer once, it never blocks.
+  const pending = retired ? [] : row.card.questions.flatMap((q, i) => {
+    const a = response.answers[i];
+    return q.target && a?.state === "KNOWN" && a.text.trim() && !values[q.target.field].includes(answerLine(q.target, a.text))
+      ? [{ question: i, target: q.target, text: a.text, line: answerLine(q.target, a.text) }] : [];
+  });
+  const [reminded, setReminded] = useState(false);
+  const addPending = () => {
+    const next = { facts: values.facts, kit: values.kit };
+    for (const p of pending) next[p.target.field] = withAnswer(next[p.target.field], p.target, p.text);
+    update({ fields: { ...fields,
+      facts: { ...fields.facts, value: next.facts, verdict: sameValues(row.original.facts, next.facts) ? "" : "EDIT" },
+      kit: { ...fields.kit, value: next.kit, verdict: sameValues(row.original.kit, next.kit) ? "" : "EDIT" } } });
+  };
   const problemText = (p: Problem) => (p.assortment ? t("store.assortment") : p.field ? t(`pilot.target.${p.field}`) : t("store.question") + " " + (p.question! + 1)) + ": " + t(p.key);
   function go(p: Problem) {
     setBuyer(false);
@@ -214,6 +233,11 @@ export function CatalogStoreReview({ row, photos, peers, next, old, studio }: {
       return;
     }
     if (submit && problems.length) { setMessage(undefined); go(problems[0]!); return; }
+    if (submit && pending.length && !reminded) {
+      setReminded(true); setMessage("store.answersPendingAgain");
+      document.querySelector("[data-pending-answers]")?.scrollIntoView({ block: "center", behavior: "smooth" });
+      return;
+    }
     const mismatch = submit && !retired ? fieldKeys.find(k => fieldProblem(k, fields[k], row.original[k], true)) : undefined;
     if (mismatch) { setMessage("fields.required"); go({ field: mismatch, key: "fields.required" }); return; }
     saving.current = true; setBusy(true); setEditing(null);
@@ -298,6 +322,10 @@ export function CatalogStoreReview({ row, photos, peers, next, old, studio }: {
       {!buyer && <aside className="store-rail">
         <section><h2>{t("store.status")}</h2><ul className="store-checklist">{fieldKeys.map(k => <li key={k} data-open={openFields.has(k) || undefined}><span>{t(`pilot.target.${k}`)}</span>
           <span className="store-dots"><i data-v={fields[k].verdict || "none"}/>{fields[k].unknown && <i data-v="UNKNOWN"/>}</span></li>)}</ul>
+          {pending.length > 0 && <div className="store-todo store-pending" data-pending-answers>
+            <p><strong>{t("store.answersPending")} {pending.length}</strong> <small>{t("store.answersPendingHelp")}</small></p>
+            <ul>{pending.map(p => <li key={p.question}>{t(p.target.field === "kit" ? "pilot.target.kit" : "pilot.target.facts")}: {p.line}</li>)}</ul>
+            <button type="button" className="store-answer-add" disabled={busy} onClick={addPending}>{t("store.answersPendingAdd")}</button></div>}
           {problems.length > 0 && <div className="store-todo"><p><strong>{t("store.left")} {problems.length}</strong> <small>{t("store.leftHelp")}</small></p>
             <ol>{problems.map((p, i) => <li key={i}><button type="button" onClick={() => go(p)}>{problemText(p)}</button></li>)}</ol></div>}
           <p role="status" aria-live="polite">{message ? t(message) : problems.length ? "" : t("store.ready")}</p>
@@ -319,9 +347,9 @@ export function CatalogStoreReview({ row, photos, peers, next, old, studio }: {
                   <div className="store-strip">{(["plate", "manual", "box", "experience"] as const).map(s => <button key={s} type="button" data-verdict="EDIT"
                     aria-pressed={a.source === t(`pilot.${s}`)} onClick={() => set({ source: a.source === t(`pilot.${s}`) ? "" : t(`pilot.${s}`) })}>{t(`pilot.${s}`)}</button>)}</div>
                   {q.target && a.text.trim() && (() => { const target = q.target, line = answerLine(target, a.text), list = values[target.field];
-                    const at = target.label ? list.findIndex(v => splitFact(v)[0] === target.label) : -1, added = list.includes(line);
+                    const added = list.includes(line);
                     return <button type="button" className="store-answer-add" disabled={added || busy}
-                      onClick={() => setValues(target.field, at >= 0 ? list.map((v, n) => n === at ? line : v) : [...list, line])}>
+                      onClick={() => setValues(target.field, withAnswer(list, target, a.text))}>
                       {t(added ? "store.answerAdded" : target.field === "kit" ? "store.answerToKit" : "store.answerToFacts")}: {line}</button>; })()}</>}
                 {a.state === "UNKNOWN" && <input aria-label={t("pilot.missingEvidence")} placeholder={t("pilot.missingEvidence")} maxLength={1600} value={a.text}
                   onChange={e => set({ text: e.target.value })}/>}
