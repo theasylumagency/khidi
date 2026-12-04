@@ -97,6 +97,7 @@ export async function fitmentQueue(db: DbExecutor, principal: AuthenticatedPrinc
       .filter((e) => machines.includes(e.type) && e.brand && e.model?.trim())
       .map((e) => [e.external, e.sku]),
   );
+  const modelIds = new Set(byExternal.values());
   return entries.flatMap((e) => {
     const kind = machines.includes(e.type) ? "model" : "part";
     if (kind === "model" && !byExternal.has(e.external)) return [];
@@ -114,7 +115,12 @@ export async function fitmentQueue(db: DbExecutor, principal: AuthenticatedPrinc
         note: hint.note ?? "",
         suggestedTargets: (hint.targets ?? []).flatMap((id) => byExternal.get(id) ?? []),
         facts: saved
-          ? { engine: e.engine, tire: e.tire, axle: e.axle, targets: e.target_ids ?? [] }
+          ? {
+              engine: e.engine,
+              tire: e.tire,
+              axle: e.axle,
+              targets: (e.target_ids ?? []).filter((id) => modelIds.has(id)),
+            }
           : {
               ...emptyFacts(),
               engine: hint.engine ?? null,
@@ -151,7 +157,7 @@ export async function saveFitment(
           if (!row) throw new AppError("NOT_FOUND", "Unavailable SKU.");
           if (row.version !== d.version) throw new AppError("CONFLICT", "Decision has changed.");
           const active = d.state === "confirmed" || d.state === "partial";
-          const facts = active ? d.facts : emptyFacts();
+          const facts = active || d.state === "deferred" ? d.facts : emptyFacts();
           if (active && !facts.engine && !facts.tire && !facts.axle && !facts.targets.length)
             throw new AppError("VALIDATION_ERROR", "Select a fact or model.");
           if (

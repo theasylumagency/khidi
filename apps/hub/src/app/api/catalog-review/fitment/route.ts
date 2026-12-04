@@ -13,7 +13,7 @@ export async function POST(request: Request) {
     const principal = await getCurrentPrincipal({ allowCatalogReviewer: true });
     if (!principal) throw new AppError("UNAUTHORIZED", "Authentication required.");
     assertRoleAllowed(principal, [...reviewRoles]);
-    const input = fitmentBatch.safeParse(await readBoundedJson(request, 128 * 1024));
+    const input = fitmentBatch.safeParse((await readBoundedJson(request, 128 * 1024)).decisions);
     const key = reviewId.safeParse(request.headers.get("idempotency-key"));
     if (!key.success || !input.success) throw new AppError("VALIDATION_ERROR", "Invalid decision.");
     const result = await saveFitment(getDb(), principal, key.data, input.data);

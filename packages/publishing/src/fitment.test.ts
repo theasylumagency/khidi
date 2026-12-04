@@ -95,7 +95,7 @@ it("reviews mapped and new SKUs, isolates suggestions, and atomically publishes 
         expect(result.products[1]?.relations).toMatchObject([{ type: "fits", product_id: m.external }]);
         expect((await project([feed[1]!])).products[0]?.relations).toEqual([]);
         await expect(saveFitment(db, admin, uuid(), [a])).rejects.toMatchObject({ code: "CONFLICT" });
-        await saveFitment(db, admin, uuid(), [{ ...b, version: 1, state: "deferred", facts: emptyFacts() }]);
+        await saveFitment(db, admin, uuid(), [{ ...b, version: 1, state: "deferred", facts: b.facts }]);
         expect((await project()).products[1]).toEqual(feed[1]);
         expect((await fitmentQueue(tx, admin)).find((r) => r.sku === p.sku)?.state).toBe("deferred");
         throw rollback;

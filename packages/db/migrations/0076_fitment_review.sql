@@ -10,7 +10,7 @@ CREATE TABLE fitment_reviews (
   version integer NOT NULL CHECK (version > 0),
   reviewed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CHECK (kind = 'part' OR cardinality(target_ids) = 0),
-  CHECK (state IN ('confirmed','partial') OR
+  CHECK (state IN ('confirmed','partial','deferred') OR
     (engine IS NULL AND tire IS NULL AND axle IS NULL AND cardinality(target_ids) = 0))
 );
 GRANT SELECT, INSERT, UPDATE ON fitment_reviews TO hub_app;

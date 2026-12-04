@@ -53,7 +53,7 @@ function Editor({
     setFacts({ ...facts, [key]: value || null });
   const submit = (state: FitDecision["state"]) => {
     const active = state === "confirmed" || state === "partial";
-    const input = factsInput.safeParse(active ? facts : emptyFacts());
+    const input = factsInput.safeParse(active || state === "deferred" ? facts : emptyFacts());
     if (!input.success || (active && !facts.engine && !facts.tire && !facts.axle && !facts.targets.length)) {
       setInvalid(true);
       return;
@@ -199,7 +199,7 @@ export function FitmentWorkspace({ initial }: { initial: FitRow[] }) {
     setBusy(true);
     setMessage("");
     setConflict(false);
-    const payload = JSON.stringify(decisions);
+    const payload = JSON.stringify({ decisions });
     if (retry.current.payload !== payload) retry.current = { payload, key: crypto.randomUUID() };
     try {
       const response = await fetch("/api/catalog-review/fitment", {
