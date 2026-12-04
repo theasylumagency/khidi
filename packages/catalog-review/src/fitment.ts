@@ -166,6 +166,13 @@ export async function saveFitment(
           )
             throw new AppError("VALIDATION_ERROR", "Invalid model selection.");
           const targets = [...new Set(facts.targets)];
+          // A batch-assigned reviewer can edit only the model links visible to them.
+          if (principal.role === "CATALOG_REVIEWER" && active && row.kind === "part" && row.version) {
+            const prior = await ctx.tx.execute<{ target_ids: string[] }>(
+              sql`SELECT target_ids FROM fitment_reviews WHERE sku_id=${row.sku}`,
+            );
+            targets.push(...(prior.rows[0]?.target_ids ?? []).filter((id) => !rows.has(id)));
+          }
           await ctx.tx
             .execute(sql`INSERT INTO fitment_reviews(sku_id,kind,state,engine,tire,axle,target_ids,version)
           VALUES (${row.sku},${row.kind},${d.state},${facts.engine},${facts.tire},${facts.axle},

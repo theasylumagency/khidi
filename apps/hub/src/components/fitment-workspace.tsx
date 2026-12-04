@@ -165,9 +165,16 @@ function Editor({
   );
 }
 
-export function FitmentWorkspace({ initial }: { initial: FitRow[] }) {
+export function FitmentWorkspace({
+  initial,
+  initialKind,
+}: {
+  initial: FitRow[];
+  initialKind?: FitRow["kind"];
+}) {
   const [rows, setRows] = useState(initial);
-  const startKind = initial.some((r) => r.kind === "model" && r.state === "pending") ? "model" : "part";
+  const startKind =
+    initialKind ?? (initial.some((r) => r.kind === "model" && r.state === "pending") ? "model" : "part");
   const [kind, setKind] = useState<FitRow["kind"]>(startKind);
   const [view, setView] = useState<View>(() => initialView(initial.filter((r) => r.kind === startKind)));
   const [query, setQuery] = useState("");
@@ -189,6 +196,9 @@ export function FitmentWorkspace({ initial }: { initial: FitRow[] }) {
   if (view === "auto") visible.sort((a, b) => Number(Boolean(a.note)) - Number(Boolean(b.note)));
   const batch = visible.filter((r) => selectable(r) && selected.has(r.sku));
   function switchPane(k: FitRow["kind"]) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", k);
+    window.history.replaceState(null, "", url);
     setKind(k);
     setView(initialView(rows.filter((r) => r.kind === k)));
     setEditing("");
