@@ -5,6 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./fitment": "./src/fitment.ts",
+    "./fitment-fields": "./src/fitment-fields.ts",
     "./fields": "./src/fields.ts",
     "./import": "./src/import.ts"
   },

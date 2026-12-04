@@ -1,3 +1,4 @@
+import { FITMENT_LABELS } from "./fitment.ts";
 import type { GranularPermission, SupportedLocale, UserRole } from "@khidi/shared";
 import { CATALOG_REVIEW_LABELS } from "./catalog-review.ts";
 import { PAIRING_LABELS } from "./storefront-pairing.ts";
@@ -1072,6 +1073,7 @@ export const DICTIONARY = {
   ka: {
     ...PAIRING_LABELS,
     ...CATALOG_REVIEW_LABELS,
+    ...FITMENT_LABELS,
     ...USER_LABELS,
     ...SETUP_LABELS,
     ...INVENTORY_LABELS,
@@ -1191,6 +1193,7 @@ export const DICTIONARY = {
   en: {
     ...PAIRING_LABELS,
     ...CATALOG_REVIEW_LABELS,
+    ...FITMENT_LABELS,
     ...USER_LABELS,
     ...SETUP_LABELS,
     ...INVENTORY_LABELS,

@@ -44,6 +44,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             <div>
               <Link href="/review">{t("review.title")}</Link>
               <nav aria-label={t("review.account")}>
+                <Link href="/review/fitment">{t("fit.title")}</Link>
                 <Link href="/account/security">{t("review.account")}</Link>
                 {principal.sessionId ? <LogoutButton sessionId={principal.sessionId} /> : null}
               </nav>
@@ -56,6 +57,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   }
   const navItems = principal ? getNavigationForRole(principal.role, principal.permissions) : [];
   if (principal?.role === "ADMIN") {
+    navItems.push({key:"fitment",href:"/review/fitment",labelKa:t("fit.title"),labelEn:"Parts compatibility",adminOnly:true,allowedRoles:["ADMIN"]});
     navItems.push({
       key: "review",
       href: "/review",
