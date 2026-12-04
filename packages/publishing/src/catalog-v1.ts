@@ -1,3 +1,4 @@
+import { reviewedFitment } from "./fitment.ts";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { DbExecutor } from "@khidi/db";
@@ -40,7 +41,7 @@ function publicMedia(input: Awaited<ReturnType<typeof storefrontProduct>>["media
   return [...images.values()].sort((a, b) => a.position - b.position);
 }
 
-export async function storefrontCatalogV1(db: DbExecutor, storeId: string) {
+export async function readCanonicalCatalog(db: DbExecutor, storeId: string) {
   return db.transaction(
     async (tx) => {
       const source = (
@@ -185,4 +186,11 @@ export async function storefrontCatalogV1(db: DbExecutor, storeId: string) {
     },
     { isolationLevel: "repeatable read", accessMode: "read only" }
   );
+}
+
+export async function storefrontCatalogV1(db: DbExecutor, storeId: string) {
+  return db.transaction(async tx => {
+    const base = await readCanonicalCatalog(tx, storeId);
+    return {...base,...await reviewedFitment(tx,base.products,base.generated_at)};
+  }, {isolationLevel:"repeatable read",accessMode:"read only"});
 }

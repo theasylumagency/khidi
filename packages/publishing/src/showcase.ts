@@ -1,10 +1,11 @@
+import { reviewedFitment } from "./fitment.ts";
 import { sql } from "drizzle-orm";
 import type { DbExecutor } from "@khidi/db";
 import { findConfidentialPhrase, getCanonicalConfidentialTerms, isPublicCanonicalText } from "@khidi/products";
 import type { CatalogMetadata, LegacyCatalogProduct, ReviewedFields } from "@khidi/products/catalog-v1";
 import { AppError } from "@khidi/shared";
 import { getMediaStorage } from "@khidi/media";
-import { storefrontCatalogV1 } from "./catalog-v1.ts";
+import { readCanonicalCatalog } from "./catalog-v1.ts";
 import { readCanonicalActivations } from "./canonical-activation.ts";
 export { activateCanonical, canonicalActivationSchema, readCanonicalActivations, readCanonicalCandidate } from "./canonical-activation.ts";
 import type { MediaStorage } from "@khidi/media/storage";
@@ -183,7 +184,7 @@ export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externa
   });
 }
 
-export async function storefrontShowcase(db: DbExecutor, authenticatedStoreKey: string, filterLinks = true) {
+async function readShowcaseCatalog(db: DbExecutor, authenticatedStoreKey: string, filterLinks = true) {
   if (!authenticatedStoreKey || process.env.KHIDI_SHOWCASE_STOREFRONT_KEY !== authenticatedStoreKey) {
     throw new AppError("NOT_FOUND", "Showcase unavailable.");
   }
@@ -237,8 +238,8 @@ export async function storefrontHybridShowcase(db:DbExecutor,storeKey:string) {
     const [store]=(await tx.execute<{id:string}>(sql`SELECT id FROM storefronts WHERE key=${storeKey} AND active`)).rows;
     if(!store) throw new AppError("NOT_FOUND","Showcase unavailable.");
     const activations=await readCanonicalActivations(tx,store.id);
-    const legacy=await storefrontShowcase(tx,storeKey,false);
-    const canonical=await storefrontCatalogV1(tx,store.id);
+    const legacy=await readShowcaseCatalog(tx,storeKey,false);
+    const canonical=await readCanonicalCatalog(tx,store.id);
     const byId=new Map(activations.map(a=>[a.external_id,a]));
     const privateTerms=await getCanonicalConfidentialTerms(tx);
     const canonicalProducts=canonical.products.flatMap(p=>{
@@ -257,7 +258,14 @@ export async function storefrontHybridShowcase(db:DbExecutor,storeKey:string) {
       throw new AppError("PRECONDITION_FAILED","Catalog identity conflict.");
     const generated=Math.max(Date.parse(legacy.generated_at),Date.parse(canonical.generated_at),
       ...activations.map(a=>new Date(a.activated_at).getTime()));
-    return {...canonical,generated_at:new Date(generated).toISOString(),
-      source:{...legacy.source,transition:"canonical_v1",canonical_activated_ids:activations.map(a=>a.external_id)},products};
+    return {...canonical,...await reviewedFitment(tx,products,new Date(generated).toISOString()),
+      source:{...legacy.source,transition:"canonical_v1",canonical_activated_ids:activations.map(a=>a.external_id)}};
+  },{isolationLevel:"repeatable read",accessMode:"read only"});
+}
+
+export async function storefrontShowcase(db:DbExecutor, storeKey:string) {
+  return db.transaction(async tx=>{
+    const base=await readShowcaseCatalog(tx,storeKey);
+    return {...base,...await reviewedFitment(tx,base.products,base.generated_at)};
   },{isolationLevel:"repeatable read",accessMode:"read only"});
 }
