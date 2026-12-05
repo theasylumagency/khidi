@@ -42,14 +42,22 @@ it("reviews mapped and new SKUs, isolates suggestions, and atomically publishes 
         await tx.execute(
           sql`UPDATE skus SET product_type_id=(SELECT id FROM product_types WHERE key='SPARE_PART') WHERE id=${native.id}`,
         );
+        const pump = await createSkuDraft(tx, { userId: actor }, { brand: "Fixtop", modelCode: "FT51934" });
+        const sprayer = await createSkuDraft(tx, { userId: actor }, { brand: "Pandora", modelCode: "CF-EU" });
+        const generator = await createSkuDraft(tx, { userId: actor }, { brand: "AMUR", modelCode: "YH6800EH" });
         for (const [sku, wp, type] of [
           [machine.id, 9521, "MOTOBLOCK"],
           [tire.id, 7378, "TIRE"],
+          [pump.id, 8132, "WATER_PUMP"],
+          [sprayer.id, 7290, "SPRAYER"],
+          [generator.id, 8559, "GENERATOR"],
         ] as const) {
           const baseline = {
             id: "at-" + wp,
             product_type: type,
             visible: true,
+            attributes: type === "SPRAYER" ? { drive: "ელექტრო-მექანიკური" } : {},
+            specs: type === "WATER_PUMP" ? [{ key: "voltage_v", value: "220V" }, { key: "frequency_hz", value: "50Hz" }] : [],
             name: type,
             brand: "agri",
             model: "170B",
@@ -58,6 +66,9 @@ it("reviews mapped and new SKUs, isolates suggestions, and atomically publishes 
             sql`INSERT INTO catalog_v1_items VALUES (${baseline.id},${wp},${sku},${source},${JSON.stringify(baseline)}::jsonb)`,
           );
         }
+        // Legacy partial decisions may contain measurements from the old universal form.
+        await tx.execute(sql`INSERT INTO fitment_reviews(sku_id,kind,state,engine,tire,version)
+          VALUES (${generator.id},'model','partial','188F','4.00-8',1)`);
         await tx.execute(sql`SET LOCAL ROLE hub_app`);
         const db = tx as unknown as AppDatabase;
         const reviewer = { ...admin, role: "CATALOG_REVIEWER" as const };
@@ -67,6 +78,21 @@ it("reviews mapped and new SKUs, isolates suggestions, and atomically publishes 
           p = queue.find((r) => r.sku === tire.id)!;
         expect(m).toMatchObject({ group: "auto", state: "pending", facts: { engine: "170F", targets: [] } });
         expect(queue.find((r) => r.sku === native.id)).toMatchObject({ kind: "part", state: "pending" });
+        const pumpCard = queue.find(r => r.sku === pump.id)!;
+        expect(queue.find(r => r.sku === sprayer.id)).toMatchObject({ fields: [], group: "unneeded", note: "" });
+        const generatorCard = queue.find(r => r.sku === generator.id)!;
+        expect(generatorCard).toMatchObject({ fields: ["engine"], state: "partial", facts: { engine: "188F", tire: null } });
+        expect(pumpCard).toMatchObject({ fields: [], group: "unneeded", note: "" });
+        const finish = { sku: generator.id, version: 1, state: "confirmed", facts: generatorCard.facts } as const;
+        await expect(saveFitment(db, admin, uuid(), [{ ...finish, facts: { ...finish.facts, tire: "4.00-8" } }]))
+          .rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+        await saveFitment(db, admin, uuid(), [finish, { sku: pump.id, version: 0, state: "unneeded", facts: emptyFacts() }]);
+        expect((await fitmentQueue(tx, admin)).find(r => r.sku === generator.id)).toMatchObject({ state: "confirmed", version: 2 });
+        // A model with no scalar parameters remains eligible for a direct part link.
+        await saveFitment(db, admin, uuid(), [{ sku: native.id, version: 0, state: "confirmed", facts: { ...emptyFacts(), targets: [pump.id] } }]);
+        const pumpPair = await reviewedFitment(tx, [pumpCard, queue.find(r => r.sku === native.id)!]
+          .map(r => ({ id: r.external, product_type: r.type, relations: [] })), "2020-01-01T00:00:00Z");
+        expect(pumpPair.products[1]?.relations).toMatchObject([{ type: "fits", product_id: pumpCard.external }]);
         const feed = [m, p].map((r) => ({ id: r.external, product_type: r.type, relations: [] }));
         const project = (selected = feed) => reviewedFitment(tx, selected, "2020-01-01T00:00:00Z");
         expect((await project()).products).toEqual(feed);

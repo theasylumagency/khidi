@@ -4,7 +4,8 @@ import type { AppDatabase, DbExecutor } from "@khidi/db";
 import { executeIdempotent, withDomainTransaction } from "@khidi/domain";
 import { AppError } from "@khidi/shared";
 import seeds from "./fitment-suggestions.json" with { type: "json" };
-import { emptyFacts, factsInput, fitmentBatch, type FitDecision, type FitRow } from "./fitment-fields.ts";
+import { fitmentProfile } from "./fitment-profile.ts";
+import { emptyFacts, factsInput, fitFields, fitmentBatch, type FitDecision, type FitField, type FitRow } from "./fitment-fields.ts";
 
 const machines = ["MOTOBLOCK", "BRUSHCUTTER", "WATER_PUMP", "SPRAYER", "GENERATOR"];
 const parts = [
@@ -20,6 +21,7 @@ const parts = [
   "CONSUMABLE",
 ];
 type Hint = {
+  fields?: FitField[];
   group: FitRow["group"];
   note?: string;
   engine?: string;
@@ -47,11 +49,9 @@ type Entry = {
   saved_kind: FitRow["kind"] | null;
 };
 
-function suggest(entry: Entry): Hint {
+function suggest(entry: Entry, raw: Record<string, unknown>): Hint {
   const known = suggestions[entry.external];
   if (known) return known;
-  const fields = Object.fromEntries(entry.specs.map((s) => [s.key, s.value]));
-  const raw = { ...entry.attributes, ...fields };
   // A replacement engine or a trailer's own wheel describes the item itself.
   // Only offer dimensions on parts where they are relevant to the lookup.
   const wheel = ["TIRE", "TUBE", "WHEEL_RIM", "MOTOBLOCK"].includes(entry.type);
@@ -80,7 +80,7 @@ export async function fitmentQueue(db: DbExecutor, principal: AuthenticatedPrinc
       s.internal_sku AS code, COALESCE(v.approved_fields->'name'->>0,s.display_name_ka,v.baseline->>'name',s.model_code,s.internal_sku) AS name,
       COALESCE(v.baseline->>'product_type',pt.key) AS type, COALESCE(v.baseline->>'brand',s.brand) AS brand,
       COALESCE(v.baseline->>'model',s.model_code) AS model, COALESCE(v.baseline->'specs','[]') AS specs,
-      s.type_attributes_json AS attributes, r.state,r.engine,r.tire,r.axle,r.target_ids,r.version,r.kind AS saved_kind
+      COALESCE(v.baseline->'attributes','{}'::jsonb) || s.type_attributes_json AS attributes, r.state,r.engine,r.tire,r.axle,r.target_ids,r.version,r.kind AS saved_kind
     FROM skus s LEFT JOIN product_types pt ON pt.id=s.product_type_id
     LEFT JOIN catalog_v1_editorial v ON v.sku_id=s.id LEFT JOIN catalog_feedback_entries f ON f.id=v.submission_id
     LEFT JOIN fitment_reviews r ON r.sku_id=s.id
@@ -101,7 +101,10 @@ export async function fitmentQueue(db: DbExecutor, principal: AuthenticatedPrinc
   return entries.flatMap((e) => {
     const kind = machines.includes(e.type) ? "model" : "part";
     if (kind === "model" && !byExternal.has(e.external)) return [];
-    const hint = suggest(e);
+    const attributes = { ...Object.fromEntries(e.specs.map(s => [s.key, s.value])), ...e.attributes };
+    const hint = suggest(e, attributes);
+    const profile = fitmentProfile(e.type, attributes, hint);
+    const modelOnly = kind === "model" && profile.fields.length === 0;
     const saved = e.saved_kind === kind;
     return [
       {
@@ -111,22 +114,17 @@ export async function fitmentQueue(db: DbExecutor, principal: AuthenticatedPrinc
         name: e.name,
         kind,
         type: e.type,
-        group: hint.group,
-        note: hint.note ?? "",
+        fields: profile.fields,
+        optionalEngine: profile.optionalEngine ?? false,
+        group: modelOnly ? "unneeded" as const : hint.group,
+        note: modelOnly ? "" : hint.note ?? "",
         suggestedTargets: (hint.targets ?? []).flatMap((id) => byExternal.get(id) ?? []),
-        facts: saved
-          ? {
-              engine: e.engine,
-              tire: e.tire,
-              axle: e.axle,
-              targets: (e.target_ids ?? []).filter((id) => modelIds.has(id)),
-            }
-          : {
-              ...emptyFacts(),
-              engine: hint.engine ?? null,
-              tire: hint.tire ?? null,
-              axle: hint.axle ?? null,
-            },
+        facts: {
+          engine: profile.fields.includes("engine") ? (saved ? e.engine : hint.engine ?? null) : null,
+          tire: profile.fields.includes("tire") ? (saved ? e.tire : hint.tire ?? null) : null,
+          axle: profile.fields.includes("axle") ? (saved ? e.axle : hint.axle ?? null) : null,
+          targets: saved ? (e.target_ids ?? []).filter((id) => modelIds.has(id)) : [],
+        },
         version: e.version ?? 0,
         state: saved && e.state ? e.state : "pending",
       },
@@ -158,6 +156,11 @@ export async function saveFitment(
           if (row.version !== d.version) throw new AppError("CONFLICT", "Decision has changed.");
           const active = d.state === "confirmed" || d.state === "partial";
           const facts = active || d.state === "deferred" ? d.facts : emptyFacts();
+          if (fitFields.some(field => facts[field] !== null && !row.fields.includes(field)))
+            throw new AppError("VALIDATION_ERROR", "Field does not apply to this item.");
+          if (row.kind === "model" && (d.state === "outside" ||
+            (d.state === "unneeded" && row.fields.length > 0 && !row.optionalEngine)))
+            throw new AppError("VALIDATION_ERROR", "Decision does not apply to this model.");
           if (active && !facts.engine && !facts.tire && !facts.axle && !facts.targets.length)
             throw new AppError("VALIDATION_ERROR", "Select a fact or model.");
           if (
