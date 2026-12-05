@@ -21,7 +21,7 @@ function initialView(rows: FitRow[]): View {
 function proposed(row: FitRow): FitDecision {
   let state: FitDecision["state"] = "confirmed";
   if (row.group === "unneeded" || row.group === "outside") state = row.group;
-  else if (row.kind === "model" && row.note && (!row.facts.engine || !row.facts.tire || !row.facts.axle))
+  else if (row.kind === "model" && row.fields.some(field => !row.facts[field]))
     state = "partial";
   return { sku: row.sku, version: row.version, state, facts: row.facts };
 }
@@ -33,7 +33,7 @@ const selectable = (r: FitRow) =>
     Boolean(r.facts.engine || r.facts.tire || r.facts.axle));
 type Save = (decisions: FitDecision[]) => Promise<void>;
 
-function Editor({
+export function FitmentEditor({
   row,
   models,
   save,
@@ -49,6 +49,18 @@ function Editor({
   const [facts, setFacts] = useState(row.facts);
   const [search, setSearch] = useState("");
   const [invalid, setInvalid] = useState(false);
+  const status = row.state === "pending" ? row.group : row.state;
+  const suggestedDisposition = status === "unneeded" || status === "outside" ? status : null;
+  const [editPart, setEditPart] = useState(false);
+  const disposition = row.kind === "part" && !editPart ? suggestedDisposition : null;
+  const modelOnly = row.kind === "model" && row.fields.length === 0;
+  const [enterEngine, setEnterEngine] = useState(Boolean(row.facts.engine));
+  const askDrive = row.optionalEngine && !enterEngine;
+  const hasFacts = row.fields.some(field => Boolean(facts[field])) || facts.targets.length > 0;
+  const canFinish = Boolean(disposition || modelOnly || hasFacts);
+  const singleEngine = row.fields.length === 1 && row.fields[0] === "engine" && row.kind === "model";
+  const canSavePartial = !disposition && hasFacts &&
+    (row.kind === "part" || row.fields.some(field => !facts[field]));
   const update = (key: "engine" | "tire" | "axle", value: string) =>
     setFacts({ ...facts, [key]: value || null });
   const submit = (state: FitDecision["state"]) => {
@@ -69,35 +81,34 @@ function Editor({
   return (
     <fieldset className="fit-editor" disabled={busy}>
       <legend>{row.name}</legend>
-      <div className="fit-fields">
-        <label>
-          {t("fit.engine")}
-          <input
-            value={facts.engine ?? ""}
-            placeholder="170F"
-            maxLength={32}
-            onChange={(e) => update("engine", e.target.value)}
-          />
-        </label>
-        <label>
-          {t("fit.tire")}
-          <input
-            value={facts.tire ?? ""}
-            placeholder="5.00-12"
-            maxLength={32}
-            onChange={(e) => update("tire", e.target.value)}
-          />
-        </label>
-        <label>
-          {t("fit.axle")}
-          <select value={facts.axle ?? ""} onChange={(e) => update("axle", e.target.value)}>
-            <option value="">{t("fit.unknown")}</option>
-            <option>{t("fit.thick")}</option>
-            <option>{t("fit.thin")}</option>
-          </select>
-        </label>
-      </div>
-      {row.kind === "part" && (
+      {modelOnly && <p>{t("fit.modelOnlyHelp")}</p>}
+      {disposition && <p>{t(`fit.${disposition}`)}</p>}
+      {askDrive && <p>{t("fit.chooseDrive")}</p>}
+      {askDrive && (
+        <button type="button" onClick={() => setEnterEngine(true)}>{t("fit.enterEngine")}</button>
+      )}
+      {!disposition && !askDrive && row.fields.length > 0 && (
+        <div className="fit-fields">
+          {row.fields.map(field => (
+            <label key={field}>
+              {singleEngine && row.facts.engine && row.facts.engine === facts.engine
+                ? t("fit.engineQuestion").replace("{code}", row.facts.engine)
+                : t(`fit.${field}`)}
+              {field === "axle" ? (
+                <select value={facts.axle ?? ""} onChange={e => update("axle", e.target.value)}>
+                  <option value="">{t("fit.unknown")}</option>
+                  <option>{t("fit.thick")}</option>
+                  <option>{t("fit.thin")}</option>
+                </select>
+              ) : (
+                <input value={facts[field] ?? ""} maxLength={32}
+                  onChange={e => update(field, e.target.value)} />
+              )}
+            </label>
+          ))}
+        </div>
+      )}
+      {row.kind === "part" && !disposition && (
         <div className="fit-targets">
           <strong>{t("fit.targets")}</strong>
           <p>{t("fit.targetHelp")}</p>
@@ -132,31 +143,27 @@ function Editor({
       )}
       {invalid && <p role="alert">{t("fit.invalid")}</p>}
       <div className="fit-actions">
-        <button type="button" className="fit-primary" onClick={() => submit("confirmed")}>
-          {t(
-            facts.targets.length
-              ? "fit.confirmTargets"
-              : facts.tire && !facts.engine && !facts.axle
-                ? "fit.confirmSize"
-                : "fit.confirmFacts",
-          )}
-        </button>
-        <button type="button" onClick={() => submit("partial")}>
-          {t("fit.savePartial")}
-        </button>
-        <button type="button" onClick={() => submit("deferred")}>
-          {t("fit.defer")}
-        </button>
-        {row.kind === "part" && (
-          <>
-            <button type="button" onClick={() => submit("unneeded")}>
-              {t("fit.unneeded")}
-            </button>
-            <button type="button" onClick={() => submit("outside")}>
-              {t("fit.outside")}
-            </button>
-          </>
+        {!askDrive && (
+          <button type="button" className="fit-primary" disabled={!canFinish}
+            onClick={() => submit(disposition ?? (modelOnly ? "unneeded" : "confirmed"))}>
+            {t("fit.confirmFacts")}
+          </button>
         )}
+        {canSavePartial && (
+          <button type="button" onClick={() => submit("partial")}>{t("fit.savePartial")}</button>
+        )}
+        <button type="button" onClick={() => submit("deferred")}>{t("fit.defer")}</button>
+        {row.optionalEngine && !facts.engine && (
+          <button type="button" onClick={() => submit("unneeded")}>{t("fit.finishByModel")}</button>
+        )}
+        {row.kind === "part" && (disposition ? (
+          <button type="button" onClick={() => setEditPart(true)}>{t("fit.editPartFacts")}</button>
+        ) : (
+          <>
+            <button type="button" onClick={() => submit("unneeded")}>{t("fit.unneeded")}</button>
+            <button type="button" onClick={() => submit("outside")}>{t("fit.outside")}</button>
+          </>
+        ))}
         <button type="button" onClick={close}>
           {t("fit.cancel")}
         </button>
@@ -174,12 +181,12 @@ export function FitmentWorkspace({
 }) {
   const [rows, setRows] = useState(initial);
   const startKind =
-    initialKind ?? (initial.some((r) => r.kind === "model" && r.state === "pending") ? "model" : "part");
+    initialKind ?? (initial.some((r) => r.kind === "model" && !closed(r)) ? "model" : "part");
   const [kind, setKind] = useState<FitRow["kind"]>(startKind);
   const [view, setView] = useState<View>(() => initialView(initial.filter((r) => r.kind === startKind)));
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(
-    () => new Set(initial.filter((r) => selectable(r) && !r.note).map((r) => r.sku)),
+    () => new Set(initial.filter((r) => selectable(r) && !r.note && proposed(r).state !== "partial").map((r) => r.sku)),
   );
   const [editing, setEditing] = useState("");
   const [busy, setBusy] = useState(false);
@@ -338,7 +345,9 @@ export function FitmentWorkspace({
                 <strong>{r.name}</strong>
                 <small>
                   {r.code} ·{" "}
-                  {r.state === "pending"
+                  {r.kind === "model" && (r.state === "unneeded" || (r.state === "pending" && r.group === "unneeded"))
+                    ? t("fit.byModel")
+                    : r.state === "pending"
                     ? t(
                         r.group === "auto"
                           ? "fit.proposal"
@@ -350,7 +359,7 @@ export function FitmentWorkspace({
                 </small>
               </div>
               <div className="fit-values">
-                {(["engine", "tire", "axle"] as const).map(
+                {r.fields.map(
                   (k) =>
                     r.facts[k] && (
                       <span key={k}>
@@ -371,7 +380,7 @@ export function FitmentWorkspace({
             </div>
             {r.note && <p className="fit-note">{r.note}</p>}
             {editing === r.sku && (
-              <Editor row={r} models={models} save={save} close={() => setEditing("")} busy={busy} />
+              <FitmentEditor row={r} models={models} save={save} close={() => setEditing("")} busy={busy} />
             )}
           </li>
         ))}

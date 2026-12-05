@@ -18,6 +18,8 @@ export const factsInput = z
   })
   .strict();
 export type FitFacts = z.infer<typeof factsInput>;
+export type FitField = "engine" | "tire" | "axle";
+export const fitFields: readonly FitField[] = ["engine", "tire", "axle"];
 export const emptyFacts = (): FitFacts => ({ engine: null, tire: null, axle: null, targets: [] });
 export const decisionInput = z
   .object({
@@ -36,6 +38,8 @@ export interface FitRow {
   name: string;
   kind: "model" | "part";
   type: string;
+  fields: FitField[];
+  optionalEngine: boolean;
   group: "auto" | "fill" | "unneeded" | "outside";
   note: string;
   facts: FitFacts;
