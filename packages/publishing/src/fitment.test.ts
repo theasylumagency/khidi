@@ -5,6 +5,7 @@ import { createSkuDraft } from "@khidi/products";
 import { createUuidV7 as uuid } from "@khidi/shared";
 import { fitmentQueue, saveFitment } from "../../catalog-review/src/fitment.ts";
 import { emptyFacts, type FitDecision } from "../../catalog-review/src/fitment-fields.ts";
+import { applyReviewedWheels } from "../../catalog-review/src/apply-reviewed-wheels.ts";
 import { reviewedFitment } from "./fitment.ts";
 
 it("reviews mapped and new SKUs, isolates suggestions, and atomically publishes only scoped decisions", async () => {
@@ -44,9 +45,11 @@ it("reviews mapped and new SKUs, isolates suggestions, and atomically publishes 
         );
         const pump = await createSkuDraft(tx, { userId: actor }, { brand: "Fixtop", modelCode: "FT51934" });
         const sprayer = await createSkuDraft(tx, { userId: actor }, { brand: "Pandora", modelCode: "CF-EU" });
+        const tractor = await createSkuDraft(tx, { userId: actor }, { brand: "Hiromiki", modelCode: "BD195E" });
         const generator = await createSkuDraft(tx, { userId: actor }, { brand: "AMUR", modelCode: "YH6800EH" });
         for (const [sku, wp, type] of [
           [machine.id, 9521, "MOTOBLOCK"],
+          [tractor.id, 7763, "MOTOBLOCK"],
           [tire.id, 7378, "TIRE"],
           [pump.id, 8132, "WATER_PUMP"],
           [sprayer.id, 7290, "SPRAYER"],
@@ -124,6 +127,36 @@ it("reviews mapped and new SKUs, isolates suggestions, and atomically publishes 
         await saveFitment(db, admin, uuid(), [{ ...b, version: 1, state: "deferred", facts: b.facts }]);
         expect((await project()).products[1]).toEqual(feed[1]);
         expect((await fitmentQueue(tx, admin)).find((r) => r.sku === p.sku)?.state).toBe("deferred");
+        const tractorRow = queue.find(r => r.sku === tractor.id)!;
+        expect(tractorRow.fields).toEqual(["engine", "frontTire", "rearTire"]);
+        const start = { sku: tractor.id, version: 0, state: "partial" as const, reviewNote: "check the rear marking",
+          facts: { ...emptyFacts(), engine: "195F", frontTire: "4.00-10" } };
+        await expect(saveFitment(db, admin, uuid(), [{ ...start, state: "confirmed" }]))
+          .rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+        await saveFitment(db, admin, uuid(), [start]);
+        expect((await fitmentQueue(tx, admin)).find(r => r.sku === tractor.id)?.reviewNote).toBe(start.reviewNote);
+        const tractorFeed = [tractorRow, p].map(r => ({ id: r.external, product_type: r.type, relations: [],
+          specs: [{ key: "wheel_size", label: "საბურავის ზომა", value: "4.00-10" }] }));
+        const preview = await reviewedFitment(tx, tractorFeed, "2020-01-01T00:00:00Z");
+        expect(JSON.stringify(preview)).not.toContain(start.reviewNote);
+        await saveFitment(db, admin, uuid(), [
+          { ...start, state: "confirmed", version: 1, facts: { ...start.facts, rearTire: "5.00-12" } },
+          { ...b, version: 2, facts: { ...emptyFacts(), tire: "5.00-12" } },
+        ]);
+        const updated = await reviewedFitment(tx, tractorFeed, "2020-01-01T00:00:00Z");
+        expect(updated.products[0]).toMatchObject({
+          reviewed_fitment: { front_tire: "4.00-10", rear_tire: "5.00-12", tire: null, axle: null },
+          relations: [{ type: "same_size", product_id: p.external, reason: "უკანა საბურავის ზომა · 5.00-12" }],
+          specs: [{ key: "front_tire_size", value: "4.00-10" }, { key: "rear_tire_size", value: "5.00-12" }],
+        });
+        expect((await fitmentQueue(tx, admin)).find(r => r.sku === tractor.id)?.reviewNote).toBe("");
+        await tx.execute(sql`UPDATE skus SET internal_sku='KH-000038' WHERE id=${tractor.id}`);
+        await tx.execute(sql`UPDATE fitment_reviews SET state='deferred', version=1,
+          front_tire=NULL, rear_tire=NULL, tire='4.00-10' WHERE sku_id=${tractor.id}`);
+        expect(await applyReviewedWheels(db)).toMatchObject({ saved: ["KH-000038"], needsReview: ["KH-000037"] });
+        expect(await applyReviewedWheels(db)).toMatchObject({ saved: [], alreadyApplied: ["KH-000038"] });
+        await tx.execute(sql`UPDATE fitment_reviews SET state='deferred', version=3 WHERE sku_id=${tractor.id}`);
+        expect((await applyReviewedWheels(db)).needsReview).toContain("KH-000038");
         throw rollback;
       }),
     ).rejects.toBe(rollback);

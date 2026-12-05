@@ -26,6 +26,9 @@ type Hint = {
   note?: string;
   engine?: string;
   tire?: string;
+  frontTire?: string;
+  rearTire?: string;
+  wheelType?: "რკინის ბორბლები";
   axle?: "მსხვილი" | "წვრილი";
   targets?: string[];
 };
@@ -44,6 +47,10 @@ type Entry = {
   engine: string | null;
   tire: string | null;
   axle: FitRow["facts"]["axle"];
+  front_tire: string | null;
+  rear_tire: string | null;
+  wheel_type: FitRow["facts"]["wheelType"];
+  review_note: string | null;
   target_ids: string[] | null;
   version: number | null;
   saved_kind: FitRow["kind"] | null;
@@ -80,7 +87,7 @@ export async function fitmentQueue(db: DbExecutor, principal: AuthenticatedPrinc
       s.internal_sku AS code, COALESCE(v.approved_fields->'name'->>0,s.display_name_ka,v.baseline->>'name',s.model_code,s.internal_sku) AS name,
       COALESCE(v.baseline->>'product_type',pt.key) AS type, COALESCE(v.baseline->>'brand',s.brand) AS brand,
       COALESCE(v.baseline->>'model',s.model_code) AS model, COALESCE(v.baseline->'specs','[]') AS specs,
-      COALESCE(v.baseline->'attributes','{}'::jsonb) || s.type_attributes_json AS attributes, r.state,r.engine,r.tire,r.axle,r.target_ids,r.version,r.kind AS saved_kind
+      COALESCE(v.baseline->'attributes','{}'::jsonb) || s.type_attributes_json AS attributes, r.state,r.engine,r.tire,r.axle,r.front_tire,r.rear_tire,r.wheel_type,r.review_note,r.target_ids,r.version,r.kind AS saved_kind
     FROM skus s LEFT JOIN product_types pt ON pt.id=s.product_type_id
     LEFT JOIN catalog_v1_editorial v ON v.sku_id=s.id LEFT JOIN catalog_feedback_entries f ON f.id=v.submission_id
     LEFT JOIN fitment_reviews r ON r.sku_id=s.id
@@ -118,10 +125,14 @@ export async function fitmentQueue(db: DbExecutor, principal: AuthenticatedPrinc
         optionalEngine: profile.optionalEngine ?? false,
         group: modelOnly ? "unneeded" as const : hint.group,
         note: modelOnly ? "" : hint.note ?? "",
+        reviewNote: saved ? e.review_note ?? "" : "",
         suggestedTargets: (hint.targets ?? []).flatMap((id) => byExternal.get(id) ?? []),
         facts: {
           engine: profile.fields.includes("engine") ? (saved ? e.engine : hint.engine ?? null) : null,
           tire: profile.fields.includes("tire") ? (saved ? e.tire : hint.tire ?? null) : null,
+          frontTire: profile.fields.includes("frontTire") ? (saved ? e.front_tire : hint.frontTire ?? null) : null,
+          rearTire: profile.fields.includes("rearTire") ? (saved ? e.rear_tire : hint.rearTire ?? null) : null,
+          wheelType: profile.fields.includes("wheelType") ? (saved ? e.wheel_type ?? (e.tire === "რკინის ბორბლები" ? e.tire : null) : hint.wheelType ?? null) : null,
           axle: profile.fields.includes("axle") ? (saved ? e.axle : hint.axle ?? null) : null,
           targets: saved ? (e.target_ids ?? []).filter((id) => modelIds.has(id)) : [],
         },
@@ -156,12 +167,14 @@ export async function saveFitment(
           if (row.version !== d.version) throw new AppError("CONFLICT", "Decision has changed.");
           const active = d.state === "confirmed" || d.state === "partial";
           const facts = active || d.state === "deferred" ? d.facts : emptyFacts();
-          if (fitFields.some(field => facts[field] !== null && !row.fields.includes(field)))
+          if (fitFields.some(field => facts[field] != null && !row.fields.includes(field)))
             throw new AppError("VALIDATION_ERROR", "Field does not apply to this item.");
           if (row.kind === "model" && (d.state === "outside" ||
             (d.state === "unneeded" && row.fields.length > 0 && !row.optionalEngine)))
             throw new AppError("VALIDATION_ERROR", "Decision does not apply to this model.");
-          if (active && !facts.engine && !facts.tire && !facts.axle && !facts.targets.length)
+          if (d.state === "confirmed" && row.fields.includes("frontTire") && (!facts.frontTire || !facts.rearTire))
+            throw new AppError("VALIDATION_ERROR", "Confirm both tire positions or keep the decision open.");
+          if (active && !fitFields.some(field => facts[field]) && !facts.targets.length)
             throw new AppError("VALIDATION_ERROR", "Select a fact or model.");
           if (
             facts.targets.length &&
@@ -176,17 +189,20 @@ export async function saveFitment(
             );
             targets.push(...(prior.rows[0]?.target_ids ?? []).filter((id) => !rows.has(id)));
           }
+          const reviewNote = d.state === "deferred" || d.state === "partial" ? (d.reviewNote ?? row.reviewNote) || null : null;
           await ctx.tx
-            .execute(sql`INSERT INTO fitment_reviews(sku_id,kind,state,engine,tire,axle,target_ids,version)
+            .execute(sql`INSERT INTO fitment_reviews(sku_id,kind,state,engine,tire,axle,front_tire,rear_tire,wheel_type,review_note,target_ids,version)
           VALUES (${row.sku},${row.kind},${d.state},${facts.engine},${facts.tire},${facts.axle},
+            ${facts.frontTire ?? null},${facts.rearTire ?? null},${facts.wheelType ?? null},${reviewNote},
             ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(targets)}::jsonb)::uuid),${d.version + 1})
           ON CONFLICT (sku_id) DO UPDATE SET kind=excluded.kind,state=excluded.state,engine=excluded.engine,
-            tire=excluded.tire,axle=excluded.axle,target_ids=excluded.target_ids,version=excluded.version,reviewed_at=clock_timestamp()`);
+            tire=excluded.tire,axle=excluded.axle,front_tire=excluded.front_tire,rear_tire=excluded.rear_tire,
+            wheel_type=excluded.wheel_type,review_note=excluded.review_note,target_ids=excluded.target_ids,version=excluded.version,reviewed_at=clock_timestamp()`);
           await ctx.recordAudit({
             action: "FITMENT_REVIEWED",
             entityType: "sku",
             entityId: row.sku,
-            after: { state: d.state, version: d.version + 1, ...facts, targets },
+            after: { state: d.state, version: d.version + 1, ...facts, targets, reviewNote },
           });
           await ctx.emitOutboxEvent({
             eventType: "PRODUCT_UPDATED",

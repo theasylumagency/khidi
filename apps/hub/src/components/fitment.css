@@ -10,6 +10,7 @@
 }
 .fit-work button,
 .fit-work input:not([type="checkbox"]),
+.fit-work textarea,
 .fit-work select {
   font: inherit;
   color: inherit;
@@ -162,6 +163,7 @@
     display: none;
   }
   .fit-work input:not([type="checkbox"]),
+.fit-work textarea,
   .fit-work select {
     width: 100%;
     min-width: 0;
@@ -169,4 +171,16 @@
   .fit-work header {
     display: block;
   }
+}
+
+.fit-review-note {
+  margin-top: 1rem;
+}
+.fit-review-note summary {
+  cursor: pointer;
+}
+.fit-review-note textarea {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 0.4rem;
 }
