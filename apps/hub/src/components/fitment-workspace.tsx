@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { t } from "@khidi/i18n";
-import { emptyFacts, factsInput, type FitDecision, type FitRow } from "@khidi/catalog-review/fitment-fields";
+import { emptyFacts, factsInput, type FitField, type FitDecision, type FitRow } from "@khidi/catalog-review/fitment-fields";
 import "./fitment.css";
 
 type View = "auto" | "pending" | "follow" | "finished" | "all";
@@ -30,7 +30,7 @@ const selectable = (r: FitRow) =>
   !r.suggestedTargets.length &&
   (r.group === "outside" ||
     r.group === "unneeded" ||
-    Boolean(r.facts.engine || r.facts.tire || r.facts.axle));
+    r.fields.some(field => Boolean(r.facts[field])));
 type Save = (decisions: FitDecision[]) => Promise<void>;
 
 export function FitmentEditor({
@@ -47,6 +47,7 @@ export function FitmentEditor({
   busy: boolean;
 }) {
   const [facts, setFacts] = useState(row.facts);
+  const [reviewNote, setReviewNote] = useState(row.reviewNote ?? "");
   const [search, setSearch] = useState("");
   const [invalid, setInvalid] = useState(false);
   const status = row.state === "pending" ? row.group : row.state;
@@ -57,20 +58,21 @@ export function FitmentEditor({
   const [enterEngine, setEnterEngine] = useState(Boolean(row.facts.engine));
   const askDrive = row.optionalEngine && !enterEngine;
   const hasFacts = row.fields.some(field => Boolean(facts[field])) || facts.targets.length > 0;
-  const canFinish = Boolean(disposition || modelOnly || hasFacts);
+  const completeTires = !row.fields.includes("frontTire") || Boolean(facts.frontTire && facts.rearTire);
+  const canFinish = Boolean(disposition || modelOnly || (hasFacts && completeTires));
   const singleEngine = row.fields.length === 1 && row.fields[0] === "engine" && row.kind === "model";
   const canSavePartial = !disposition && hasFacts &&
     (row.kind === "part" || row.fields.some(field => !facts[field]));
-  const update = (key: "engine" | "tire" | "axle", value: string) =>
+  const update = (key: FitField, value: string) =>
     setFacts({ ...facts, [key]: value || null });
   const submit = (state: FitDecision["state"]) => {
     const active = state === "confirmed" || state === "partial";
     const input = factsInput.safeParse(active || state === "deferred" ? facts : emptyFacts());
-    if (!input.success || (active && !facts.engine && !facts.tire && !facts.axle && !facts.targets.length)) {
+    if (!input.success || (active && !hasFacts)) {
       setInvalid(true);
       return;
     }
-    void save([{ sku: row.sku, version: row.version, state, facts: input.data }]);
+    void save([{ sku: row.sku, version: row.version, state, facts: input.data, reviewNote: state === "deferred" || state === "partial" ? reviewNote.trim() : "" }]);
   };
   const matches = models.filter((m) =>
     [m.name, m.code].some((x) => x.toLowerCase().includes(search.trim().toLowerCase())),
@@ -99,6 +101,11 @@ export function FitmentEditor({
                   <option value="">{t("fit.unknown")}</option>
                   <option>{t("fit.thick")}</option>
                   <option>{t("fit.thin")}</option>
+                </select>
+              ) : field === "wheelType" ? (
+                <select value={facts.wheelType ?? ""} onChange={e => update(field, e.target.value)}>
+                  <option value="">{t("fit.unknown")}</option>
+                  <option>{t("fit.ironWheels")}</option>
                 </select>
               ) : (
                 <input value={facts[field] ?? ""} maxLength={32}
@@ -141,6 +148,11 @@ export function FitmentEditor({
           </div>
         </div>
       )}
+      <details className="fit-review-note" open={row.reviewNote ? true : undefined}>
+        <summary>{t("fit.reviewNote")}</summary>
+        <textarea aria-label={t("fit.reviewNote")} rows={2} value={reviewNote} maxLength={500}
+          onChange={e => setReviewNote(e.target.value)} />
+      </details>
       {invalid && <p role="alert">{t("fit.invalid")}</p>}
       <div className="fit-actions">
         {!askDrive && (
@@ -234,7 +246,7 @@ export function FitmentWorkspace({
       const changes = new Map(decisions.map((d) => [d.sku, d]));
       const updated = rows.map((r) => {
         const d = changes.get(r.sku);
-        return d ? { ...r, state: d.state, facts: d.facts, version: d.version + 1 } : r;
+        return d ? { ...r, state: d.state, facts: d.facts, reviewNote: d.reviewNote ?? "", version: d.version + 1 } : r;
       });
       setRows(updated);
       setSelected((prev) => new Set([...prev].filter((id) => !changes.has(id))));
@@ -379,6 +391,7 @@ export function FitmentWorkspace({
               </button>
             </div>
             {r.note && <p className="fit-note">{r.note}</p>}
+            {r.reviewNote && <p className="fit-note">{t("fit.savedNote")} · {r.reviewNote}</p>}
             {editing === r.sku && (
               <FitmentEditor row={r} models={models} save={save} close={() => setEditing("")} busy={busy} />
             )}

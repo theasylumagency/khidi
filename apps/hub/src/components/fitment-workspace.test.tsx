@@ -33,3 +33,11 @@ it("distinguishes a model-only card from a motoblock with measurements still to 
   for (const key of ["fit.engine", "fit.tire", "fit.axle", "fit.savePartial"] as const)
     expect(motoblock).toContain(t(key));
 });
+
+it("displays both tire positions and retains the private follow-up question", () => {
+  const html = renderCard({ fields: ["engine", "frontTire", "rearTire"], reviewNote: "rear marking?",
+    facts: { ...emptyFacts(), engine: "195F", frontTire: "4.00-10" } });
+  for (const text of [t("fit.frontTire"), t("fit.rearTire"), "rear marking?"]) expect(html).toContain(text);
+  expect(html).not.toContain(t("fit.axle"));
+  expect(html).toMatch(/class="fit-primary" disabled/);
+});
