@@ -13,6 +13,14 @@ dbname=agrotrade_hub
 http=http://127.0.0.1:3100
 host=app.khidi.app
 migration=0078_showcase_card_settlement.sql
+marker=KHIDI_CARD_LIVE_OK
+if git cat-file -e "$release:packages/db/migrations/0079_showcase_online_payment.sql" 2>/dev/null; then
+  prior=4fe566462403fd510b4e4d8f1531e9c53eff23d0
+  # The reviewed head of PR 63 and its merge have identical code.
+  if [[ "$old" == 78ab78059f9fed7b8b680598499904cfd46b46cb ]]; then prior=$old; fi
+  migration=0079_showcase_online_payment.sql
+  marker=KHIDI_BANK_LIVE_OK
+fi
 checkdir="$HOME/khidi-deploy-checkpoints"
 mkdir -p -m 700 "$checkdir"
 exec 9>"$checkdir/khidi-deploy.lock"
@@ -105,4 +113,4 @@ JS
   verify_served
   trap - EXIT INT TERM HUP
 fi
-echo "KHIDI_CARD_LIVE_OK $(git rev-parse --short HEAD)"
+echo "$marker $(git rev-parse --short HEAD) migration=$migration"
