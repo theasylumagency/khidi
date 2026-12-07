@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { confirmFulfillmentUnit, handoverOrder, reserveShowcaseOrder } from "../../fulfillment/src/workflow.ts";
+import { decideShowcasePayment, confirmFulfillmentUnit, handoverOrder, reserveShowcaseOrder } from "../../fulfillment/src/workflow.ts";
 import { cancelStorefrontFulfillment, expireDueShowcaseReservations } from "../../fulfillment/src/storefront-api.ts";
 import { sql } from "drizzle-orm";
 import { connectMigratorDatabase, outboxEvents, outboxDeliveries } from "@khidi/db";
@@ -334,6 +334,23 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         expect((await expireDueShowcaseReservations(tx, f.principal)).checked).toBe(1);
         expect((await expireDueShowcaseReservations(tx, f.principal)).checked).toBe(0);
         expect((await storefrontShowcase(tx, f.store.key)).products[0]?.availability.available_to_sell).toBe(59);
+        for (const onlinePayment of ["CARD", "BANK_INSTALLMENT"]) {
+          const attempt = createUuidV7();
+          const held = await reserveShowcaseOrder(tx, f.principal, attempt, { ...input, onlinePayment,
+            orderNumber: "R-100105", items: [{ ...input.items[0], quantity: 1 }] });
+          expect(held.body.status).toBe("RESERVED");
+          expect(held.body.fulfillmentRequestId).toBeUndefined();
+          expect((await decideShowcasePayment(tx, f.principal, attempt, "bank_status")).body.status).toBe("RESERVED");
+          const cancelled = onlinePayment === "CARD";
+          const decision = cancelled ? "bank_release" : "bank_commit";
+          const result = await decideShowcasePayment(tx, f.principal, attempt, decision);
+          expect(result.body.status).toBe(cancelled ? "RELEASED" : "REQUESTED");
+          expect((await decideShowcasePayment(tx, f.principal, attempt, decision)).body.status).toBe(result.body.status);
+          const movements = await tx.execute(sql`SELECT movement_type FROM stock_ledger WHERE reservation_id=${held.body.reservationId} ORDER BY created_at, id`);
+          expect(movements.rows.map(row => row.movement_type).sort()).toEqual((cancelled ? ["RESERVE", "RESERVATION_RELEASE"] : ["RESERVE", "COMMIT"]).sort());
+          if (!cancelled && "fulfillmentRequestId" in result.body) await cancelStorefrontFulfillment(tx, f.principal, createUuidV7(), {
+            fulfillmentRequestId: result.body.fulfillmentRequestId, reason: "Restore fixture stock" });
+        }
         await withdrawPrice(tx, f.actor, change, "Pause sales for review");
         expect((await storefrontShowcase(tx, f.store.key)).products[0]?.price.base).toBeNull();
         await expect(reserveShowcaseOrder(tx, f.principal, createUuidV7(), { ...input,

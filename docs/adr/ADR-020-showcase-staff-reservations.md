@@ -10,3 +10,7 @@ Freeze CONTROLLED_FULFILLMENT for these orders. Queue a warehouse task and use t
 
 For the designated paired pilot, the latest own-store price record now takes precedence over the historical baseline. If no record exists for that SKU and storefront, the existing historical price remains a temporary pilot fallback. A WITHDRAWN record yields no price; do not fall back. This amends the display-price exception in ADR-019. Both the feed and reserve use the same decision; reserve takes the regular price advisory lock and freezes the selected price ID and VAT flag when present. Existing reservations are not repriced. The regular catalog and reservation rules are unchanged.
 
+
+## Online bank checkout
+
+For the owner's RODO bank checkout pilot, the paired storefront may also reserve using CARD or BANK_INSTALLMENT. The existing policy for that method specifies the deadline. The Hub holds the published cart at checkout and creates the controlled warehouse request and commits stock after the storefront verifies settlement with the bank. A declined or cancelled attempt releases its own hold. The payment attempt UUID scopes reserve, commit and release retries. Staff see the storefront order number. Customer identity and banking details stay outside the Hub.

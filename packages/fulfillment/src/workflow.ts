@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { fulfillmentHistory, fulfillmentLines, fulfillmentRequests, reservations, scanTasks, unitConfirmations, users, type DbExecutor } from "@khidi/db";
+import { fulfillmentHistory, fulfillmentLines, fulfillmentRequests, reservations, scanTasks, unitConfirmations, users, workflowCommands, type DbExecutor } from "@khidi/db";
 import { withDomainTransaction, type DomainTransactionContext } from "@khidi/domain";
 import { applyWorkflowStockMovements, workflowActor, type WorkflowPrincipal } from "@khidi/inventory/workflow";
 import type { StockMovement } from "@khidi/inventory";
@@ -76,10 +76,33 @@ export async function reserveShowcaseOrder(db: DbExecutor, p: StorefrontPrincipa
   const input = parseInput(showcaseOrderSchema, raw);
   return workflowCommand<OrderResponse>(db, p, "showcase-reserve", key, input, async ctx => {
     const { state, confirmation } = await reserveShowcaseItems(ctx, p, key, input);
+    if (input.onlinePayment) {
+      // Store the frozen prices in the private durable command receipt. The transport
+      // only returns the reservation ID and deadline to the paired storefront.
+      return { status: 201, body: { status: "RESERVED", reservationId: state.header.id,
+        expiresAt: state.header.expiresAt.toISOString(), bankConfirmation: confirmation } };
+    }
     const { request } = await createFulfillment(ctx, p, state, confirmation);
     return { status: 201, body: { reservationId: state.header.id, fulfillmentRequestId: request.id,
       status: "REQUESTED", expiresAt: state.header.expiresAt.toISOString() } };
   });
+}
+
+/** The payment attempt UUID scopes the reserve and its final decision to this storefront. */
+export async function decideShowcasePayment(db: DbExecutor, principal: StorefrontPrincipal, key: string, action: "bank_commit" | "bank_release" | "bank_status") {
+  const [receipt] = await db.select({ body: workflowCommands.responseJson }).from(workflowCommands)
+    .where(and(eq(workflowCommands.scope, "order:" + principal.storefrontId + ":showcase-reserve"), eq(workflowCommands.requestKey, key)));
+  const frozen = receipt?.body;
+  if (!frozen || frozen.status !== "RESERVED" || typeof frozen.reservationId !== "string" || !frozen.bankConfirmation)
+    throw new AppError("NOT_FOUND", "No online reservation for this attempt.");
+  const [hold] = await db.select().from(reservations).where(and(eq(reservations.id, frozen.reservationId), eq(reservations.storefrontId, principal.storefrontId)));
+  if (!hold) throw new AppError("NOT_FOUND", "Reservation not found.");
+  if (action === "bank_status" || (action === "bank_release" && ["EXPIRED", "RELEASED"].includes(hold.status))) {
+    return { status: 200, body: { status: hold.status, expiresAt: hold.expiresAt.toISOString() } };
+  }
+  return action === "bank_commit"
+    ? confirmOrder(db, principal, key, { reservationId: hold.id, confirmation: frozen.bankConfirmation })
+    : releaseOrder(db, principal, key, { reservationId: hold.id, reason: "BANK_PAYMENT_UNSUCCESSFUL" });
 }
 
 /** Public order-confirmation facade: transport never chooses a mode or a ledger principal. */
