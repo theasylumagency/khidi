@@ -1042,6 +1042,8 @@ export const inventoryNotifications = pgTable("inventory_notifications", {
 
 
 export const reservations = pgTable("reservations", {
+  showcasePaymentDeclared: boolean("showcase_payment_declared").notNull().default(false),
+  showcaseCardPaymentId: uuid("showcase_card_payment_id").unique(),
   showcaseHold: boolean("showcase_hold").notNull().default(false),
   id: uuid("id").primaryKey(),
   storefrontId: uuid("storefront_id").notNull().references(() => storefronts.id),
