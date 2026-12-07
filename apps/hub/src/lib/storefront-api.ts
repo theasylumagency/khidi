@@ -4,7 +4,7 @@ import { consumeStorefrontRateLimit, verifyStorefrontServiceCredential } from "@
 import { activateCanonical, canonicalActivationSchema, readShowcasePhoto, storefrontShowcase, storefrontHybridShowcase } from "@khidi/publishing/showcase";
 import { readCanonicalPhoto, storefrontCatalogV1 } from "@khidi/publishing/catalog-v1";
 import { storefrontProduct, storefrontProducts } from "@khidi/publishing/storefront-api";
-import { confirmOrder, releaseOrder, reserveOrder, reserveShowcaseOrder } from "@khidi/fulfillment";
+import { confirmOrder, releaseOrder, reserveOrder, reserveShowcaseOrder, settleShowcaseCard } from "@khidi/fulfillment";
 import { expireDueShowcaseReservations, cancelStorefrontFulfillment, ensureStorefrontFulfillment, getStorefrontFulfillment } from "@khidi/fulfillment/storefront-api";
 import { extendReservation, parseInput } from "@khidi/reservations";
 import { AppError } from "@khidi/shared";
@@ -80,13 +80,17 @@ export async function handleStorefrontApi(request:Request,params:{store:string;r
       }
       const key=parseInput(z.string().max(36).uuid(),request.headers.get("idempotency-key")),raw=await readJson(request);
       if (resource === "showcase" && path.length === 1 && credential.storefrontKey === process.env.KHIDI_SHOWCASE_STOREFRONT_KEY) {
-        const command = parseInput(z.object({action: z.enum(["reserve", "status", "cancel", "expire_due", "activate_canonical"])}).passthrough(), raw);
+        const command = parseInput(z.object({action: z.enum(["reserve", "card_paid", "status", "cancel", "expire_due", "activate_canonical"])}).passthrough(), raw);
         if (command.action === "activate_canonical") {
           const result = await activateCanonical(db,principal,key,parseInput(canonicalActivationSchema,raw));
           return apiJson(result.body,result.status);
         }
         if (command.action === "reserve") {
           const receipt = await reserveShowcaseOrder(db, principal, key, raw);
+          return apiJson(receipt.body, receipt.status);
+        }
+        if (command.action === "card_paid") {
+          const receipt = await settleShowcaseCard(db, principal, key, raw);
           return apiJson(receipt.body, receipt.status);
         }
         if (command.action === "expire_due") {

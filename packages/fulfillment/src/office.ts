@@ -1,4 +1,4 @@
-import { asc, desc, eq, inArray, or } from "drizzle-orm";
+import { asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { fulfillmentHistory, fulfillmentLines, fulfillmentRequests, reservations, skus, storefronts, unitConfirmations, users, type DbExecutor } from "@khidi/db";
 import { acquireDomainLocks } from "@khidi/domain/locking";
 import { parseInput } from "@khidi/reservations";
@@ -17,8 +17,9 @@ export async function listFulfillmentOffice(db:DbExecutor,p:Staff,actionRequired
   const user=await assertFulfillmentOfficeAccess(db,p);
   const [mode,requests,expiry]=await Promise.all([
     readFrozenMode(db),
-    db.select({id:fulfillmentRequests.id,orderRef:fulfillmentRequests.storefrontOrderRef,store:storefronts.name,status:fulfillmentRequests.status,shipBy:fulfillmentRequests.shipBy,
+    db.select({id:fulfillmentRequests.id,orderRef:fulfillmentRequests.storefrontOrderRef,store:storefronts.name,paymentMethod:reservations.paymentMethod,cardPaid:sql<boolean>`${reservations.showcaseCardPaymentId} is not null`,status:fulfillmentRequests.status,shipBy:fulfillmentRequests.shipBy,
       requiresReturnToShelf:fulfillmentRequests.requiresReturnToShelf,createdAt:fulfillmentRequests.createdAt}).from(fulfillmentRequests).innerJoin(storefronts,eq(storefronts.id,fulfillmentRequests.storefrontId))
+      .innerJoin(reservations,eq(reservations.id,fulfillmentRequests.reservationId))
       .where(actionRequired ? or(eq(fulfillmentRequests.status,"ACTION_REQUIRED"),eq(fulfillmentRequests.requiresReturnToShelf,true)) : undefined).orderBy(desc(fulfillmentRequests.createdAt)).limit(100),
     db.select({id:reservations.id,orderRef:reservations.storefrontOrderRef,store:storefronts.name,paymentMethod:reservations.paymentMethod,expiresAt:reservations.expiresAt})
       .from(reservations).innerJoin(storefronts,eq(storefronts.id,reservations.storefrontId)).where(eq(reservations.status,"RESERVED")).orderBy(asc(reservations.expiresAt)).limit(100)
@@ -38,7 +39,7 @@ export async function getFulfillmentOfficeDetail(db:DbExecutor,p:Staff,id:string
     db.select().from(fulfillmentHistory).where(eq(fulfillmentHistory.fulfillmentRequestId,id)).orderBy(asc(fulfillmentHistory.createdAt),asc(fulfillmentHistory.id)),
     db.select().from(unitConfirmations).where(eq(unitConfirmations.fulfillmentRequestId,id)).orderBy(asc(unitConfirmations.createdAt),asc(unitConfirmations.id))]);
   const closed=["HANDED_OVER","CANCELLED"].includes(record.request.status),controlled=mode==="CONTROLLED_FULFILLMENT"&&record.reservation.fulfillmentMode==="CONTROLLED_FULFILLMENT";
-  return {request:record.request,storeName:record.storeName,paymentMethod:record.reservation.paymentMethod,
+  return {cardPaid:record.reservation.showcaseCardPaymentId!==null,request:record.request,storeName:record.storeName,paymentMethod:record.reservation.paymentMethod,
     reservationStatus:record.reservation.status,expiresAt:record.reservation.status==="RESERVED" ? record.reservation.expiresAt : null,
     lines,history,confirmations,canCancel:controlled&&!closed,canMarkLost:controlled&&record.request.status!=="HANDED_OVER"&&["RESERVED","COMMITTED"].includes(record.reservation.status)&&user.role==="ADMIN"&&lines.some((l)=>l.picked-l.returned-l.lost-l.handedOver>0)};
 }

@@ -150,6 +150,10 @@ it("reviews mapped and new SKUs, isolates suggestions, and atomically publishes 
           specs: [{ key: "front_tire_size", value: "4.00-10" }, { key: "rear_tire_size", value: "5.00-12" }],
         });
         expect((await fitmentQueue(tx, admin)).find(r => r.sku === tractor.id)?.reviewNote).toBe("");
+        // Other suites share this database and may already have allocated the reviewed code.
+        // The outer fixture transaction rolls both renames back.
+        await tx.execute(sql`UPDATE skus SET internal_sku='fitment-fixture-' || id::text
+          WHERE internal_sku='KH-000038' AND id<>${tractor.id}`);
         await tx.execute(sql`UPDATE skus SET internal_sku='KH-000038' WHERE id=${tractor.id}`);
         await tx.execute(sql`UPDATE fitment_reviews SET state='deferred', version=1,
           front_tire=NULL, rear_tire=NULL, tire='4.00-10' WHERE sku_id=${tractor.id}`);

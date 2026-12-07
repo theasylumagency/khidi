@@ -59,21 +59,20 @@ async function relationship(db: DbExecutor, ownerId: string, receivingId: string
 }
 
 /** Reservation/fulfillment quantities are proven by ledger history, never supplied as balance assertions. */
-function lineState(history: LedgerRow[], m: StockMovement) {
+function lineState(history: LedgerRow[], m: StockMovement, legacyCardCapture: boolean) {
   const rows = history.filter((r) => r.allocationId === m.allocationId && r.reservationId === m.reservationId && (!m.reservationLineId || r.reservationLineId === m.reservationLineId));
   const reserved = rows.reduce((n,r) => n + r.reservedDelta, 0), committed = rows.reduce((n,r) => n + r.committedDelta, 0);
   const staged = rows.reduce((n,r) => n + r.stagingDelta, 0);
   const requestStaged = rows.filter((r) => r.fulfillmentRequestId === m.fulfillmentRequestId).reduce((n,r) => n + r.stagingDelta, 0);
-  const payment = rows.find((r) => r.movementType === "RESERVE")?.paymentMethod;
+  const payment = legacyCardCapture ? "CARD" : rows.find((r) => r.movementType === "RESERVE")?.paymentMethod;
   const cod = payment === "CASH_ON_DELIVERY" || payment === "PAY_ON_PICKUP";
   return { reserved, committed, staged, requestStaged, payment, cod };
 }
 
-function checkRule(m: StockMovement, rule: MatrixRow, pool: PoolBalance, allocation: AllocationBalance | undefined, history: LedgerRow[]) {
+function checkRule(m: StockMovement, rule: MatrixRow, pool: PoolBalance, allocation: AllocationBalance | undefined, line: ReturnType<typeof lineState>) {
   const n = m.quantity;
   if (m.type === "WRITE_OFF" || m.type === "STOCK_OUT" || m.type === "ADJUSTMENT") requireCondition(m.reason, "This movement requires a reason.");
   const a = allocation ?? { allocated: 0, reserved: 0, committed: 0 };
-  const line = lineState(history, m);
   const needsLine = ["RESERVE","RELEASE_RESERVED","COMMIT","RELEASE_COMMITTED","PICK","RETURN","HANDOVER","LOST_RESERVED","LOST_COMMITTED"].includes(rule.precondition);
   if (needsLine) requireCondition(m.reservationId, "A reservation reference is required.");
   if (["PICK","RETURN","HANDOVER","LOST_RESERVED","LOST_COMMITTED"].includes(rule.precondition)) requireCondition(m.fulfillmentRequestId, "A fulfillment request reference is required.");
@@ -191,13 +190,16 @@ export async function applyStockMovementBatch(db: DbExecutor, actor: DomainActor
       if (crossEntity && !mode) mode = history.findLast((row)=>row.allocationId === m.allocationId)?.relationshipMode ?? null;
       const p = pb.get(pairKey(m.poolId,m.skuId)), b = a ? ab.get(a.id) : undefined;
       requireCondition(p, "Pool stock balance is not initialized.");
-      checkRule(m,r,p!,b,history);
+      // The append-only RESERVE row on older pilot orders recorded an inferred cash method.
+      const legacyCardCapture = orders.some(o => o.id === m.reservationId && !o.showcasePaymentDeclared && o.showcaseCardPaymentId !== null);
+      const line = lineState(history, m, legacyCardCapture);
+      checkRule(m,r,p!,b,line);
       if (r.precondition === "COUNT" || r.precondition === "NEGATIVE_COUNT") {
         requireCondition(proofs.assertApprovedCountLine, "Count workflow must verify its approved line inside the transaction.");
         await proofs.assertApprovedCountLine!(ctx,m);
       }
       if (r.precondition.startsWith("LOST")) requireCondition(proofs.cancelLostFulfillmentLine, "Lost-unit workflow must cancel the line in the same transaction.");
-      if (m.type === "COMMIT" && lineState(history,m).cod) {
+      if (m.type === "COMMIT" && line.cod) {
         const index = movements.indexOf(m);
         const handover = movements[index+1];
         requireCondition(handover?.type === "HANDOVER_OUT" && handover.quantity === m.quantity && handover.allocationId === m.allocationId && handover.reservationId === m.reservationId && handover.fulfillmentRequestId === m.fulfillmentRequestId,
@@ -242,7 +244,7 @@ export async function applyStockMovementBatch(db: DbExecutor, actor: DomainActor
         actorWorkflowPolicy:principal?.type === "SYSTEM_WORKFLOW" ? principal.policy : null,
         triggerApiKeyId:actor.triggerApiKeyId ?? null,triggerCallId:actor.triggerCallId ?? null,
         reservationLineId:m.reservationLineId ?? null,unitConfirmationIds:m.unitConfirmationIds ?? [],correlationId:ctx.correlationId,
-        reservationId:m.reservationId ?? null,fulfillmentRequestId:m.fulfillmentRequestId ?? null,paymentMethod:(m.type === "RESERVE" ? m.paymentMethod : lineState(history,m).payment) ?? null,
+        reservationId:m.reservationId ?? null,fulfillmentRequestId:m.fulfillmentRequestId ?? null,paymentMethod:(m.type === "RESERVE" ? m.paymentMethod : line.payment) ?? null,
         countLineId:m.approvedCountLineId ?? null,scanConfirmed };
       if (m.type === "COMMIT" && (principal || m.reservationLineId)) {
         const [snapshot] = m.reservationLineId ? await ctx.tx.select().from(reservationLines).where(and(

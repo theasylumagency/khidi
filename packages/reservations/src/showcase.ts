@@ -11,7 +11,7 @@ import { z } from "zod";
 import { databaseNow, demand, movement, scheduleExpiry, type Line, type StorefrontPrincipal } from "./internal.ts";
 
 export const showcaseOrderSchema = z.object({
-  action: z.literal("reserve"), confirmBy: z.string().datetime(), delivery: z.enum(["pickup", "delivery"]),
+  action: z.literal("reserve"), payment: z.enum(["cash", "card"]).optional(), confirmBy: z.string().datetime(), delivery: z.enum(["pickup", "delivery"]),
   items: z.array(z.object({ productId: z.string().max(40).regex(/^(?:at-[1-9]\d*|p-[a-f0-9]{32})$/),
     quantity: z.number().int().min(1).max(999), unitPrice: z.number().int().positive().max(2147483647) }).strict()).min(1).max(100)
 }).strict().refine(input => new Set(input.items.map(item => item.productId)).size === input.items.length);
@@ -36,15 +36,16 @@ export async function reserveShowcaseItems(ctx: DomainTransactionContext, p: Sto
   const lockedIds=new Set(skuIds), lockedAllocations=new Set(ownedAllocations.map(a=>a.id));
   const rows = await readShowcaseRows(ctx.tx, store.key, ids);
   const activated = new Map((await readCanonicalActivations(ctx.tx,store.id)).map(a=>[a.external_id,a]));
-  const paymentMethod = input.delivery === "pickup" ? "PAY_ON_PICKUP" : "CASH_ON_DELIVERY";
+  const deliveryPolicy = input.delivery === "pickup" ? "PAY_ON_PICKUP" : "CASH_ON_DELIVERY";
+  const paymentMethod = input.payment === "card" ? "CARD" : deliveryPolicy;
   const timeout = store.reservationPolicyJson[paymentMethod];
   demand(Number.isInteger(timeout) && timeout > 0, "Invalid reservation timeout.");
   const now = await databaseNow(ctx.tx);
   const remaining = Date.parse(input.confirmBy) - now.getTime();
   demand(remaining > 0 && remaining <= 20 * 60_000, "Checkout confirmation window expired.");
   const [header] = await ctx.tx.insert(reservations).values({ id: createUuidV7(), storefrontId: store.id,
-    storefrontOrderRef: key, paymentMethod, fulfillmentMode: "CONTROLLED_FULFILLMENT", showcaseHold: true,
-    expiresAt: new Date(now.getTime() + timeout * 1000), createdByApiKeyId: p.apiKeyId, idempotencyKey: key }).returning();
+    storefrontOrderRef: key, paymentMethod, showcasePaymentDeclared: input.payment !== undefined, fulfillmentMode: "CONTROLLED_FULFILLMENT", showcaseHold: true,
+    expiresAt: new Date(now.getTime() + (input.payment === "card" ? Math.min(timeout * 1000, remaining) : timeout * 1000)), createdByApiKeyId: p.apiKeyId, idempotencyKey: key }).returning();
   const lines: Line[] = [];
   const pools = new Map<string, string>();
   const prices = [];
@@ -103,5 +104,5 @@ export async function reserveShowcaseItems(ctx: DomainTransactionContext, p: Sto
   return { state: { header: header!, lines, pools }, confirmation: {
     deliveryMethod: input.delivery === "pickup" ? "PICKUP" as const : "COURIER" as const,
     // Internal staff deadline follows the storefront's existing hold policy.
-    shipBy: new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tbilisi" }).format(header!.expiresAt), prices } };
+    shipBy: new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tbilisi" }).format(new Date(now.getTime() + store.reservationPolicyJson[deliveryPolicy] * 1000)), prices } };
 }
