@@ -291,6 +291,7 @@ const SCANNING_LABELS = {
   "fulfillment.CARD":"ბარათი",
   "fulfillment.BANK_INSTALLMENT":"საბანკო განვადება",
   "fulfillment.CASH_ON_DELIVERY":"გადახდა მიწოდებისას",
+  "fulfillment.card_paid":"ბარათით გადახდილი",
   "fulfillment.PAY_ON_PICKUP":"გადახდა გატანისას",
   "fulfillment.PICKUP":"თვითგატანა",
   "fulfillment.COURIER":"კურიერი",

@@ -1,5 +1,6 @@
+import { getFulfillmentOfficeDetail } from "../../fulfillment/src/office.ts";
 import { expect, it, vi } from "vitest";
-import { decideShowcasePayment, confirmFulfillmentUnit, handoverOrder, reserveShowcaseOrder } from "../../fulfillment/src/workflow.ts";
+import { settleShowcaseCard, decideShowcasePayment, confirmFulfillmentUnit, handoverOrder, reserveShowcaseOrder } from "../../fulfillment/src/workflow.ts";
 import { cancelStorefrontFulfillment, expireDueShowcaseReservations } from "../../fulfillment/src/storefront-api.ts";
 import { sql } from "drizzle-orm";
 import { connectMigratorDatabase, outboxEvents, outboxDeliveries } from "@khidi/db";
@@ -303,6 +304,56 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         await expect(reserveShowcaseOrder(tx, f.principal, createUuidV7(), { ...input,
           items: [...input.items, { productId: "at-99999999", unitPrice: 1, quantity: 1 }] })).rejects.toThrow();
         expect((await storefrontShowcase(tx, f.store.key)).products[0]?.availability.available_to_sell).toBe(60);
+        for (const payment of ["card", undefined, "cash"] as const) {
+          const isolate = new Error("rollback card scenario");
+          await expect(tx.transaction(async cardTx => {
+            const orderKey = createUuidV7();
+            const hold = await reserveShowcaseOrder(cardTx, f.principal, orderKey, {
+              ...input, ...(payment ? { payment } : {}), items: [{ ...input.items[0]!, quantity: 1 }]
+            });
+            const { reservationId, fulfillmentRequestId } = hold.body;
+            expect(hold.body.paymentMethod).toBe(payment === "card" ? "CARD" : "PAY_ON_PICKUP");
+            const capture = { action: "card_paid", fulfillmentRequestId, paymentId: createUuidV7(),
+              currency: "GEL", amount: 12600, deliveryFee: 100 };
+            if (payment === "cash") {
+              await expect(settleShowcaseCard(cardTx, f.principal, orderKey, capture)).rejects.toThrow();
+            } else {
+              await expect(settleShowcaseCard(cardTx, f.principal, orderKey, { ...capture, amount: 12599 })).rejects.toThrow();
+              await expect(settleShowcaseCard(cardTx, f.principal, createUuidV7(), capture)).rejects.toThrow();
+              const paid = await settleShowcaseCard(cardTx, f.principal, orderKey, capture);
+              expect(paid.body).toMatchObject({ reservationId, fulfillmentRequestId, paymentId: capture.paymentId,
+                paymentStatus: "paid", reservationStatus: "COMMITTED" });
+              expect((await settleShowcaseCard(cardTx, f.principal, orderKey, capture)).body).toEqual(paid.body);
+              const movements = await cardTx.execute(sql`SELECT movement_type,payment_method FROM stock_ledger
+                WHERE reservation_id=${reservationId} ORDER BY movement_type::text`);
+              expect(movements.rows).toEqual([{ movement_type: "COMMIT", payment_method: "CARD" },
+                { movement_type: "RESERVE", payment_method: payment ? "CARD" : "PAY_ON_PICKUP" }]);
+              const request = await cardTx.execute(sql`SELECT r.id,r.status,l.picked_quantity,l.handed_over_quantity
+                FROM fulfillment_requests r JOIN fulfillment_request_lines l ON l.fulfillment_request_id=r.id WHERE r.reservation_id=${reservationId}`);
+              expect(request.rows).toEqual([{ id: fulfillmentRequestId, status: "REQUESTED", picked_quantity: 0, handed_over_quantity: 0 }]);
+              expect((await storefrontShowcase(cardTx, f.store.key)).products[0]?.availability.available_to_sell).toBe(59);
+              const staff = { type: "USER" as const, userId: f.actor.userId! };
+              const office = await getFulfillmentOfficeDetail(cardTx, staff, fulfillmentRequestId!);
+              expect(office).toMatchObject({ cardPaid:true, paymentMethod:"CARD", reservationStatus:"COMMITTED", expiresAt:null });
+              await confirmFulfillmentUnit(cardTx, staff, createUuidV7(), { fulfillmentRequestId, lineId:office.lines[0]!.id,
+                action:"PICK", confirmation:{method:"MANUAL", reason:"Fixture collection"} });
+              expect((await handoverOrder(cardTx, staff, createUuidV7(), { fulfillmentRequestId })).body.status).toBe("HANDED_OVER");
+              const commits = await cardTx.execute(sql`SELECT id FROM stock_ledger WHERE reservation_id=${reservationId} AND movement_type='COMMIT'`);
+              expect(commits.rows).toHaveLength(1);
+            }
+            throw isolate;
+          })).rejects.toBe(isolate);
+        }
+        const closedKey = createUuidV7();
+        const closed = await reserveShowcaseOrder(tx, f.principal, closedKey, {
+          ...input, payment: "card", items: [{ ...input.items[0]!, quantity: 1 }]
+        });
+        await cancelStorefrontFulfillment(tx, f.principal, createUuidV7(), {
+          fulfillmentRequestId: closed.body.fulfillmentRequestId, reason: "Test cancellation before capture" });
+        const late = await settleShowcaseCard(tx, f.principal, closedKey, { action: "card_paid",
+          fulfillmentRequestId: closed.body.fulfillmentRequestId, paymentId: createUuidV7(), currency: "GEL", amount: 12500, deliveryFee: 0 });
+        expect(late).toMatchObject({ status: 409, body: { code: "CARD_HOLD_CLOSED" } });
+        expect((await storefrontShowcase(tx, f.store.key)).products[0]?.availability.available_to_sell).toBe(60);
         const receipt = await reserveShowcaseOrder(tx, f.principal, key, input);
         expect(receipt.body).toMatchObject({ status: "REQUESTED" });
         const priceSnapshot = await tx.execute(sql`SELECT base_price_id, base_price_minor::int, vat_included FROM reservation_items WHERE reservation_id=${receipt.body.reservationId}`);
@@ -334,18 +385,19 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         expect((await expireDueShowcaseReservations(tx, f.principal)).checked).toBe(1);
         expect((await expireDueShowcaseReservations(tx, f.principal)).checked).toBe(0);
         expect((await storefrontShowcase(tx, f.store.key)).products[0]?.availability.available_to_sell).toBe(59);
-        for (const onlinePayment of ["CARD", "BANK_INSTALLMENT"]) {
+        for (const [onlinePayment, cancelled] of [["CARD", true], ["CARD", false], ["BANK_INSTALLMENT", false]] as const) {
           const attempt = createUuidV7();
           const held = await reserveShowcaseOrder(tx, f.principal, attempt, { ...input, onlinePayment,
             orderNumber: "R-100105", items: [{ ...input.items[0], quantity: 1 }] });
           expect(held.body.status).toBe("RESERVED");
           expect(held.body.fulfillmentRequestId).toBeUndefined();
           expect((await decideShowcasePayment(tx, f.principal, attempt, "bank_status")).body.status).toBe("RESERVED");
-          const cancelled = onlinePayment === "CARD";
           const decision = cancelled ? "bank_release" : "bank_commit";
           const result = await decideShowcasePayment(tx, f.principal, attempt, decision);
           expect(result.body.status).toBe(cancelled ? "RELEASED" : "REQUESTED");
           expect((await decideShowcasePayment(tx, f.principal, attempt, decision)).body.status).toBe(result.body.status);
+          const tasks = await tx.execute(sql`SELECT st.id FROM scan_tasks st JOIN fulfillment_requests fr ON fr.id=st.fulfillment_request_id WHERE fr.reservation_id=${held.body.reservationId}`);
+          expect(tasks.rows.length).toBe(cancelled ? 0 : 1);
           const movements = await tx.execute(sql`SELECT movement_type FROM stock_ledger WHERE reservation_id=${held.body.reservationId} ORDER BY created_at, id`);
           expect(movements.rows.map(row => row.movement_type).sort()).toEqual((cancelled ? ["RESERVE", "RESERVATION_RELEASE"] : ["RESERVE", "COMMIT"]).sort());
           if (!cancelled && "fulfillmentRequestId" in result.body) await cancelStorefrontFulfillment(tx, f.principal, createUuidV7(), {

@@ -15,7 +15,7 @@ export default async function FulfillmentDetail({params}:{params:Promise<{id:str
   const detail=await getFulfillmentOfficeDetail(getDb(),{type:"USER",userId:p.userId},id).catch((e)=>{if(e instanceof AppError&&["NOT_FOUND","VALIDATION_ERROR"].includes(e.code))notFound();throw e;});
   const r=detail.request;
   return <section className="inventory-workspace"><Link href="/fulfillment">{t("fulfillment.title")}</Link><h1>{r.storefrontOrderRef}</h1>
-    <p>{detail.storeName} · {t(("fulfillment."+r.status) as TranslationKey)} · {t(("fulfillment."+detail.paymentMethod) as TranslationKey)}</p>
+    <p>{detail.storeName} · {t(("fulfillment."+r.status) as TranslationKey)} · {t(detail.cardPaid?"fulfillment.card_paid":("fulfillment."+detail.paymentMethod) as TranslationKey)}</p>
     <p>{t("fulfillment.ship_by")}: {r.shipBy} · {t(("fulfillment."+r.deliveryMethod) as TranslationKey)}</p>
     {detail.expiresAt?<p>{t("fulfillment.expires")}: {date(detail.expiresAt)}</p>:null}
     {r.requiresReturnToShelf?<p role="status">{t("fulfillment.return_required")}</p>:null}

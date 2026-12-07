@@ -17,8 +17,8 @@ export default async function FulfillmentPage({searchParams}:{searchParams:Promi
   const rows=view.requests;
   return <section className="inventory-workspace"><h1>{t("fulfillment.title")}</h1><p>{t("fulfillment.overview_hint")}</p>
     <nav className="hub-actions"><Link href="/fulfillment">{t("fulfillment.all")}</Link>{" · "}<Link href="/fulfillment?status=ACTION_REQUIRED">{t("fulfillment.ACTION_REQUIRED")}</Link></nav>
-    <TableScroll><table><thead><tr>{["order","store","status","ship_by","confirmation"].map((k)=><th key={k}>{t(("fulfillment."+k) as TranslationKey)}</th>)}</tr></thead><tbody>{rows.map((r)=><tr key={r.id}>
-      <td><Link href={"/fulfillment/"+r.id}>{r.orderRef}</Link></td><td>{r.store}</td><td>{t(("fulfillment."+r.status) as TranslationKey)}{r.requiresReturnToShelf?<p>{t("fulfillment.return_required")}</p>:null}</td><td>{r.shipBy}</td><td>{r.confirmation?t(("fulfillment."+r.confirmation) as TranslationKey):"—"}</td>
+    <TableScroll><table><thead><tr>{["order","store","status","payment","ship_by","confirmation"].map((k)=><th key={k}>{t(("fulfillment."+k) as TranslationKey)}</th>)}</tr></thead><tbody>{rows.map((r)=><tr key={r.id}>
+      <td><Link href={"/fulfillment/"+r.id}>{r.orderRef}</Link></td><td>{r.store}</td><td>{t(("fulfillment."+r.status) as TranslationKey)}{r.requiresReturnToShelf?<p>{t("fulfillment.return_required")}</p>:null}</td><td>{t(r.cardPaid?"fulfillment.card_paid":("fulfillment."+r.paymentMethod) as TranslationKey)}</td><td>{r.shipBy}</td><td>{r.confirmation?t(("fulfillment."+r.confirmation) as TranslationKey):"—"}</td>
     </tr>)}</tbody></table></TableScroll>{!rows.length?<p className="hub-empty">{t("fulfillment.empty")}</p>:null}
     <h2>{t("fulfillment.reservation_expiry")}</h2><p>{t("fulfillment.expiry_hint")}</p>
     <TableScroll><table><thead><tr>{["order","store","payment","expires"].map((k)=><th key={k}>{t(("fulfillment."+k) as TranslationKey)}</th>)}</tr></thead><tbody>{view.expiry.map((r)=><tr key={r.id}><td>{r.orderRef}</td><td>{r.store}</td><td>{t(("fulfillment."+r.paymentMethod) as TranslationKey)}</td><td>{date(r.expiresAt)}</td></tr>)}</tbody></table></TableScroll>

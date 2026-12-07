@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { fulfillmentHistory, fulfillmentLines, fulfillmentRequests, reservations, scanTasks, unitConfirmations, users, workflowCommands, type DbExecutor } from "@khidi/db";
+import { fulfillmentHistory, fulfillmentLines, fulfillmentRequests, reservationItems, reservations, scanTasks, unitConfirmations, users, workflowCommands, type DbExecutor } from "@khidi/db";
 import { withDomainTransaction, type DomainTransactionContext } from "@khidi/domain";
 import { applyWorkflowStockMovements, workflowActor, type WorkflowPrincipal } from "@khidi/inventory/workflow";
 import type { StockMovement } from "@khidi/inventory";
@@ -26,6 +26,12 @@ async function history(ctx:DomainTransactionContext,p:WorkflowPrincipal,request:
     payload:{schemaVersion:1,fulfillmentRequestId:request.id,reservationId:request.reservationId,orderRef:request.storefrontOrderRef,status:toStatus,
       ...(confirmation ? {confirmation} : {}),...(reason?.startsWith("UNIT_LOST:") ? {reason:"UNIT_LOST"} : {})},consumers:["storefront:"+request.storefrontId]});
 }
+async function schedulePick(ctx:DomainTransactionContext,p:StorefrontPrincipal,requestId:string,quantity:number) {
+  await ctx.tx.insert(scanTasks).values({id:createUuidV7(),taskType:"PICK",title:"Khidi",assigneeRole:"WAREHOUSE",
+    fulfillmentRequestId:requestId,photosRequired:false,createdByApiKeyId:p.apiKeyId,targetCount:quantity});
+  await ctx.emitOutboxEvent({eventType:"SCAN_TASK_CREATED",aggregateType:"fulfillment_request",aggregateId:requestId,
+    payload:{fulfillmentRequestId:requestId},consumers:["notifications"]});
+}
 async function createFulfillment(ctx:DomainTransactionContext,p:StorefrontPrincipal,state:LockedReservation,confirmation:Confirmation) {
   const [existing]=await ctx.tx.select().from(fulfillmentRequests).where(eq(fulfillmentRequests.reservationId,state.header.id));
   demand(!existing,"A reservation already has its complete fulfillment request.");
@@ -35,10 +41,8 @@ async function createFulfillment(ctx:DomainTransactionContext,p:StorefrontPrinci
   const lines=await ctx.tx.insert(fulfillmentLines).values(state.lines.map((line)=>({id:createUuidV7(),fulfillmentRequestId:request!.id,
     reservationId:state.header.id,reservationLineId:line.id,skuId:line.skuId,parentBundleSkuId:line.parentBundleSkuId,allocationId:line.allocationId,quantity:line.quantity}))).returning();
   await history(ctx,p,request!,"REQUESTED","FULFILLMENT_REQUESTED");
-  if(state.header.fulfillmentMode==="CONTROLLED_FULFILLMENT") {
-    await ctx.tx.insert(scanTasks).values({id:createUuidV7(),taskType:"PICK",title:"Khidi",assigneeRole:"WAREHOUSE",fulfillmentRequestId:request!.id,
-      photosRequired:false,createdByApiKeyId:p.apiKeyId,targetCount:lines.reduce((n,l)=>n+l.quantity,0)});
-    await ctx.emitOutboxEvent({eventType:"SCAN_TASK_CREATED",aggregateType:"fulfillment_request",aggregateId:request!.id,payload:{fulfillmentRequestId:request!.id},consumers:["notifications"]});
+  if(state.header.fulfillmentMode==="CONTROLLED_FULFILLMENT" && !(state.header.showcaseHold && state.header.paymentMethod==="CARD" && !state.header.showcaseCardPaymentId)) {
+    await schedulePick(ctx,p,request!.id,lines.reduce((n,l)=>n+l.quantity,0));
   }
   return {request:request!,lines};
 }
@@ -84,7 +88,46 @@ export async function reserveShowcaseOrder(db: DbExecutor, p: StorefrontPrincipa
     }
     const { request } = await createFulfillment(ctx, p, state, confirmation);
     return { status: 201, body: { reservationId: state.header.id, fulfillmentRequestId: request.id,
-      status: "REQUESTED", expiresAt: state.header.expiresAt.toISOString() } };
+      status: "REQUESTED", paymentMethod: state.header.paymentMethod, expiresAt: state.header.expiresAt.toISOString() } };
+  });
+}
+
+const cardCapture = z.object({
+  action: z.literal("card_paid"), fulfillmentRequestId: z.string().uuid(), paymentId: z.string().uuid(), currency: z.literal("GEL"),
+  amount: z.number().int().positive().max(2147483647), deliveryFee: z.number().int().nonnegative().max(2147483647)
+}).strict();
+
+/** The authenticated store submits its verified bank receipt. Reuse the existing request and held inventory. */
+export async function settleShowcaseCard(db: DbExecutor, p: StorefrontPrincipal, key: string, raw: unknown) {
+  const input = parseInput(cardCapture, raw);
+  return workflowCommand<OrderResponse>(db, p, "showcase-card-paid", key, input, async ctx => {
+    const [request] = await ctx.tx.select().from(fulfillmentRequests).where(and(
+      eq(fulfillmentRequests.id, input.fulfillmentRequestId), eq(fulfillmentRequests.storefrontId, p.storefrontId),
+      eq(fulfillmentRequests.storefrontOrderRef, key)));
+    if (!request) throw new AppError("NOT_FOUND", "Showcase order not found.");
+    const state = await lockReservation(ctx.tx, p, request.reservationId);
+    const h = state.header;
+    demand(h.showcaseHold && h.storefrontOrderRef === key && h.fulfillmentMode === "CONTROLLED_FULFILLMENT", "Unexpected reservation.");
+    demand(h.paymentMethod === "CARD" || (!h.showcasePaymentDeclared && isCod(h.paymentMethod)), "Cash was explicitly selected.");
+    const [current] = await ctx.tx.select({status:fulfillmentRequests.status}).from(fulfillmentRequests)
+      .where(eq(fulfillmentRequests.id,request.id));
+    if (h.status !== "RESERVED" || !current || !["REQUESTED","PICKING","PICKED"].includes(current.status)
+        || state.lines.some(l => l.releasedQuantity > 0) || await expireLocked(ctx, p, state)) {
+      return { status: 409, body: { code: "CARD_HOLD_CLOSED" } };
+    }
+    const items = await ctx.tx.select().from(reservationItems).where(eq(reservationItems.reservationId, h.id));
+    demand(items.length > 0 && items.every(i => i.currency === input.currency && i.finalUnitPriceMinor !== null)
+      && items.reduce((sum, i) => sum + i.quantity * i.finalUnitPriceMinor!, input.deliveryFee) === input.amount, "Card amount does not match the frozen order.");
+    const [card] = await ctx.tx.update(reservations).set({ paymentMethod: "CARD", showcaseCardPaymentId: input.paymentId })
+      .where(eq(reservations.id, h.id)).returning();
+    state.header = card!;
+    await commitInTransaction(ctx, p, state);
+    if (h.paymentMethod === "CARD") await schedulePick(ctx,p,request.id,state.lines.reduce((sum,l)=>sum+l.quantity,0));
+    await ctx.recordAudit({action:"SHOWCASE_CARD_PAID", entityType:"reservation", entityId:h.id,
+      before:{paymentMethod:h.paymentMethod}, after:{paymentMethod:"CARD", paymentId:input.paymentId,
+        amount:input.amount, currency:input.currency, fulfillmentRequestId:request.id}});
+    return { status: 200, body: { reservationId: h.id, fulfillmentRequestId: request.id, paymentId: input.paymentId,
+      paymentStatus: "paid", reservationStatus: "COMMITTED" } };
   });
 }
 
@@ -123,6 +166,12 @@ export async function confirmOrder(db:DbExecutor,p:StorefrontPrincipal,key:strin
     const state=await lockReservation(ctx.tx,p,input.reservationId,(h)=>h.fulfillmentMode==="SIMPLIFIED_FULFILLMENT");
     if(state.header.status==="EXPIRED" || await expireLocked(ctx,p,state)) return {status:409,body:{code:"RESERVATION_EXPIRED"}};
     demand(state.header.status==="RESERVED" && !isCod(state.header.paymentMethod),"This order cannot be confirmed again.");
+    // A delayed showcase card creates its fulfillment only after verified settlement.
+    if (state.header.showcaseHold && state.header.paymentMethod === "CARD") {
+      const [captured] = await ctx.tx.update(reservations).set({ showcaseCardPaymentId: state.header.idempotencyKey })
+        .where(eq(reservations.id, state.header.id)).returning();
+      state.header = captured!;
+    }
     const {request,lines}=await createFulfillment(ctx,p,state,input.confirmation);
     if(state.header.fulfillmentMode==="SIMPLIFIED_FULFILLMENT") return {status:200,body:await autoComplete(ctx,p,key,state,request,lines)};
     await commitInTransaction(ctx,p,state);
