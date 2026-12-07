@@ -103,7 +103,12 @@ export async function settleShowcaseCard(db: DbExecutor, p: StorefrontPrincipal,
     const h = state.header;
     demand(h.showcaseHold && h.storefrontOrderRef === key && h.fulfillmentMode === "CONTROLLED_FULFILLMENT", "Unexpected reservation.");
     demand(h.paymentMethod === "CARD" || (!h.showcasePaymentDeclared && isCod(h.paymentMethod)), "Cash was explicitly selected.");
-    if (h.status !== "RESERVED" || await expireLocked(ctx, p, state)) return { status: 409, body: { code: "CARD_HOLD_CLOSED" } };
+    const [current] = await ctx.tx.select({status:fulfillmentRequests.status}).from(fulfillmentRequests)
+      .where(eq(fulfillmentRequests.id,request.id));
+    if (h.status !== "RESERVED" || !current || !["REQUESTED","PICKING","PICKED"].includes(current.status)
+        || state.lines.some(l => l.releasedQuantity > 0) || await expireLocked(ctx, p, state)) {
+      return { status: 409, body: { code: "CARD_HOLD_CLOSED" } };
+    }
     const items = await ctx.tx.select().from(reservationItems).where(eq(reservationItems.reservationId, h.id));
     demand(items.length > 0 && items.every(i => i.currency === input.currency && i.finalUnitPriceMinor !== null)
       && items.reduce((sum, i) => sum + i.quantity * i.finalUnitPriceMinor!, input.deliveryFee) === input.amount, "Card amount does not match the frozen order.");

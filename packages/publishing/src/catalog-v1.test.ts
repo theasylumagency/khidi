@@ -1,3 +1,4 @@
+import { getFulfillmentOfficeDetail } from "../../fulfillment/src/office.ts";
 import { expect, it, vi } from "vitest";
 import { confirmFulfillmentUnit, handoverOrder, reserveShowcaseOrder, settleShowcaseCard } from "../../fulfillment/src/workflow.ts";
 import { cancelStorefrontFulfillment, expireDueShowcaseReservations } from "../../fulfillment/src/storefront-api.ts";
@@ -331,10 +332,28 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
                 FROM fulfillment_requests r JOIN fulfillment_request_lines l ON l.fulfillment_request_id=r.id WHERE r.reservation_id=${reservationId}`);
               expect(request.rows).toEqual([{ id: fulfillmentRequestId, status: "REQUESTED", picked_quantity: 0, handed_over_quantity: 0 }]);
               expect((await storefrontShowcase(cardTx, f.store.key)).products[0]?.availability.available_to_sell).toBe(59);
+              const staff = { type: "USER" as const, userId: f.actor.userId! };
+              const office = await getFulfillmentOfficeDetail(cardTx, staff, fulfillmentRequestId!);
+              expect(office).toMatchObject({ cardPaid:true, paymentMethod:"CARD", reservationStatus:"COMMITTED", expiresAt:null });
+              await confirmFulfillmentUnit(cardTx, staff, createUuidV7(), { fulfillmentRequestId, lineId:office.lines[0]!.id,
+                action:"PICK", confirmation:{method:"MANUAL", reason:"Fixture collection"} });
+              expect((await handoverOrder(cardTx, staff, createUuidV7(), { fulfillmentRequestId })).body.status).toBe("HANDED_OVER");
+              const commits = await cardTx.execute(sql`SELECT id FROM stock_ledger WHERE reservation_id=${reservationId} AND movement_type='COMMIT'`);
+              expect(commits.rows).toHaveLength(1);
             }
             throw isolate;
           })).rejects.toBe(isolate);
         }
+        const closedKey = createUuidV7();
+        const closed = await reserveShowcaseOrder(tx, f.principal, closedKey, {
+          ...input, payment: "card", items: [{ ...input.items[0]!, quantity: 1 }]
+        });
+        await cancelStorefrontFulfillment(tx, f.principal, createUuidV7(), {
+          fulfillmentRequestId: closed.body.fulfillmentRequestId, reason: "Test cancellation before capture" });
+        const late = await settleShowcaseCard(tx, f.principal, closedKey, { action: "card_paid",
+          fulfillmentRequestId: closed.body.fulfillmentRequestId, paymentId: createUuidV7(), currency: "GEL", amount: 12500, deliveryFee: 0 });
+        expect(late).toMatchObject({ status: 409, body: { code: "CARD_HOLD_CLOSED" } });
+        expect((await storefrontShowcase(tx, f.store.key)).products[0]?.availability.available_to_sell).toBe(60);
         const receipt = await reserveShowcaseOrder(tx, f.principal, key, input);
         expect(receipt.body).toMatchObject({ status: "REQUESTED" });
         const priceSnapshot = await tx.execute(sql`SELECT base_price_id, base_price_minor::int, vat_included FROM reservation_items WHERE reservation_id=${receipt.body.reservationId}`);
