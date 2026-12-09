@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { fulfillmentHistory, fulfillmentLines, fulfillmentRequests, reservationItems, reservations, scanTasks, unitConfirmations, users, workflowCommands, type DbExecutor } from "@khidi/db";
 import { withDomainTransaction, type DomainTransactionContext } from "@khidi/domain";
 import { applyWorkflowStockMovements, workflowActor, type WorkflowPrincipal } from "@khidi/inventory/workflow";
@@ -116,6 +116,8 @@ export async function settleShowcaseCard(db: DbExecutor, p: StorefrontPrincipal,
       return { status: 409, body: { code: "CARD_HOLD_CLOSED" } };
     }
     const items = await ctx.tx.select().from(reservationItems).where(eq(reservationItems.reservationId, h.id));
+    const terms=(await ctx.tx.execute(sql`select fee_minor from order_delivery_terms where reservation_id=${h.id}`)).rows[0];
+    demand(!terms || terms.fee_minor===input.deliveryFee,"Delivery fee differs from the saved tariff.");
     demand(items.length > 0 && items.every(i => i.currency === input.currency && i.finalUnitPriceMinor !== null)
       && items.reduce((sum, i) => sum + i.quantity * i.finalUnitPriceMinor!, input.deliveryFee) === input.amount, "Card amount does not match the frozen order.");
     const [card] = await ctx.tx.update(reservations).set({ paymentMethod: "CARD", showcaseCardPaymentId: input.paymentId })
@@ -264,7 +266,9 @@ export async function handoverOrder(db:DbExecutor,p:Staff,key:string,raw:unknown
 
 export async function cancelLocked(ctx:DomainTransactionContext,p:WorkflowPrincipal,state:LockedReservation,reason:string) {
   demand(["RESERVED","COMMITTED"].includes(state.header.status),"This order is already closed.");
-  const [request]=await ctx.tx.select().from(fulfillmentRequests).where(eq(fulfillmentRequests.reservationId,state.header.id));
+  const [request]=await ctx.tx.select().from(fulfillmentRequests).where(eq(fulfillmentRequests.reservationId,state.header.id)).for("update");
+  if(request) demand(!(await ctx.tx.execute(sql`select id from delivery_shipments where request_id=${request.id}
+    and status in ('transit','delivered','collected','returning') limit 1`)).rowCount,"Resolve shipped items before cancelling.");
   const lines=request ? await ctx.tx.select().from(fulfillmentLines).where(eq(fulfillmentLines.fulfillmentRequestId,request.id)) : [];
   const amounts=new Map(state.lines.map((l)=>{const physical=lines.find((f)=>f.reservationLineId===l.id);return [l.id,l.quantity-l.releasedQuantity-(physical ? staged(physical)+physical.lostQuantity+physical.handedOverQuantity : 0)];}));
   await releaseQuantities(ctx,p,state,amounts,request?.id);

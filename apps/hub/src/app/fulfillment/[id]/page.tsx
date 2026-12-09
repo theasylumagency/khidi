@@ -1,3 +1,7 @@
+import { deliveryRefunds } from "@khidi/fulfillment/delivery-finance";
+import { RefundEditor } from "../../../components/refund-editor.tsx";
+import { deliveryDrivers,shipmentSnapshot,unallocatedItems } from "@khidi/fulfillment/shipments";
+import { ShipmentEditor } from "../../../components/shipment-editor.tsx";
 import { TableScroll } from "../../../components/table-scroll.tsx";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -14,6 +18,7 @@ export default async function FulfillmentDetail({params}:{params:Promise<{id:str
   const p=await requirePageAuth({allowedRoles:["ADMIN","ORDER_MANAGER"]}),{id}=await params;
   const detail=await getFulfillmentOfficeDetail(getDb(),{type:"USER",userId:p.userId},id).catch((e)=>{if(e instanceof AppError&&["NOT_FOUND","VALIDATION_ERROR"].includes(e.code))notFound();throw e;});
   const r=detail.request;
+  const [shipment,remaining,drivers]=await Promise.all([shipmentSnapshot(getDb(),id),unallocatedItems(getDb(),id),deliveryDrivers(getDb())]);
   return <section className="inventory-workspace"><Link href="/fulfillment">{t("fulfillment.title")}</Link><h1>{r.storefrontOrderRef}</h1>
     <p>{detail.storeName} · {t(("fulfillment."+r.status) as TranslationKey)} · {t(detail.cardPaid?"fulfillment.card_paid":("fulfillment."+detail.paymentMethod) as TranslationKey)}</p>
     <p>{t("fulfillment.ship_by")}: {r.shipBy} · {t(("fulfillment."+r.deliveryMethod) as TranslationKey)}</p>
@@ -21,6 +26,9 @@ export default async function FulfillmentDetail({params}:{params:Promise<{id:str
     {r.requiresReturnToShelf?<p role="status">{t("fulfillment.return_required")}</p>:null}
     {r.status==="HANDED_OVER"?<p>{t("fulfillment.closed_hint")}</p>:null}
     <TableScroll><table><thead><tr>{["product","quantity","picked","returned","lost_quantity","handed_over"].map((k)=><th key={k}>{t(("fulfillment."+k) as TranslationKey)}</th>)}</tr></thead><tbody>{detail.lines.map((l)=><tr key={l.id}><td><Link href={"/products/"+l.skuId}>{l.code}</Link></td><td>{l.quantity}</td><td>{l.picked}</td><td>{l.returned}</td><td>{l.lost}</td><td>{l.handedOver}</td></tr>)}</tbody></table></TableScroll>
+    {!shipment.cancelled && <ShipmentEditor request={id} pickup={shipment.pickup} remaining={remaining} drivers={drivers}
+      shipments={shipment.shipments.map(s=>({...s,items:s.items.map(i=>({name:i.product??i.item,quantity:i.quantity}))}))}/>}
+    {p.role==="ADMIN" && ["CARD","BANK_INSTALLMENT"].includes(detail.paymentMethod) && <RefundEditor request={id} refunds={await deliveryRefunds(getDb(),id)}/>}
     <FulfillmentActions id={id} canCancel={detail.canCancel} canMarkLost={detail.canMarkLost} lines={detail.lines.map((l)=>({...l,staged:l.picked-l.returned-l.lost-l.handedOver}))}/>
     <h2>{t("fulfillment.history")}</h2><p>{t("fulfillment.provenance_hint")}</p>
     <TableScroll><table><thead><tr>{["time","status","confirmation","executor","trigger","reason"].map((k)=><th key={k}>{t(("fulfillment."+k) as TranslationKey)}</th>)}</tr></thead><tbody>{detail.history.map((h)=><tr key={h.id}>

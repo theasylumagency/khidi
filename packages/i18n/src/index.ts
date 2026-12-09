@@ -1,3 +1,4 @@
+import { SHIPMENT_LABELS } from "./shipments.ts";
 import { FITMENT_LABELS } from "./fitment.ts";
 import type { GranularPermission, SupportedLocale, UserRole } from "@khidi/shared";
 import { CATALOG_REVIEW_LABELS } from "./catalog-review.ts";
@@ -1074,6 +1075,12 @@ export const DICTIONARY = {
   ka: {
     ...PAIRING_LABELS,
     ...CATALOG_REVIEW_LABELS,
+    "delivery.tariff": "მიწოდების ტარიფი",
+    "delivery.threshold": "უფასო მიწოდების ზღვარი (₾)",
+    "delivery.fee": "ზღვარს ქვემოთ, ერთ შეკვეთაზე (₾)",
+    "delivery.publish": "ტარიფის გამოქვეყნება",
+    "delivery.saved": "ტარიფი გამოქვეყნებულია",
+    ...SHIPMENT_LABELS,
     ...FITMENT_LABELS,
     ...USER_LABELS,
     ...SETUP_LABELS,
@@ -1194,6 +1201,12 @@ export const DICTIONARY = {
   en: {
     ...PAIRING_LABELS,
     ...CATALOG_REVIEW_LABELS,
+    "delivery.tariff": "მიწოდების ტარიფი",
+    "delivery.threshold": "უფასო მიწოდების ზღვარი (₾)",
+    "delivery.fee": "ზღვარს ქვემოთ, ერთ შეკვეთაზე (₾)",
+    "delivery.publish": "ტარიფის გამოქვეყნება",
+    "delivery.saved": "ტარიფი გამოქვეყნებულია",
+    ...SHIPMENT_LABELS,
     ...FITMENT_LABELS,
     ...USER_LABELS,
     ...SETUP_LABELS,

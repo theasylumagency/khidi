@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
         fullName: principal.fullName,
         role: principal.role
       },
-      redirectTo: principal.role === "CATALOG_REVIEWER" ? "/review" : "/"
+      redirectTo: principal.role === "CATALOG_REVIEWER" ? "/review" : principal.role === "DRIVER" ? "/driver" : "/"
     });
 
     response.cookies.set(KHIDI_SESSION_COOKIE, sessionToken, {

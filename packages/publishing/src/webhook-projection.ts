@@ -36,7 +36,11 @@ export async function pilotCatalogEventTarget(db:DbExecutor,event:Event,ids:stri
 export async function projectWebhook(db:DbExecutor,event:Event,storefrontId:string) {
   if(event.storefrontId && event.storefrontId!==storefrontId)return null;
   let data:Record<string,unknown>|null=null;
-  if(event.aggregateType==="fulfillment_request") {
+  if(event.eventType==="SHIPMENT_CHANGED" && event.storefrontId===storefrontId && typeof event.payloadJson.request==="string"){
+    const result=await db.select({id:fulfillmentRequests.id}).from(fulfillmentRequests)
+      .where(and(eq(fulfillmentRequests.id,event.payloadJson.request),eq(fulfillmentRequests.storefrontId,storefrontId)));
+    if(result[0]) data={fulfillmentRequestId:result[0].id};
+  } else if(event.aggregateType==="fulfillment_request") {
     const [r]=await db.select().from(fulfillmentRequests).where(and(eq(fulfillmentRequests.id,event.aggregateId),eq(fulfillmentRequests.storefrontId,storefrontId)));
     if(r) {
       const statuses=["REQUESTED","PICKING","PICKED","ACTION_REQUIRED","HANDED_OVER","CANCELLED"];

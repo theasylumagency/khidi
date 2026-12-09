@@ -1,3 +1,5 @@
+import { verifyDriverContact,publicShipmentSnapshot } from "@khidi/fulfillment/shipments";
+import { pickupPoints, readDeliveryTariff } from "@khidi/fulfillment/delivery-tariff";
 import { NextResponse } from "next/server";
 import { type DbExecutor, getDb } from "@khidi/db";
 import { consumeStorefrontRateLimit, verifyStorefrontServiceCredential } from "@khidi/auth";
@@ -56,6 +58,10 @@ export async function handleStorefrontApi(request:Request,params:{store:string;r
       if (url.searchParams.size !== 1 || url.searchParams.get("mode") !== "hybrid") throw new AppError("VALIDATION_ERROR", "Unexpected query parameters.");
       return apiJson(await storefrontHybridShowcase(db,credential.storefrontKey));
     }
+    if (request.method === "GET" && resource === "showcase" && path.length === 1 && url.searchParams.size === 1 && url.searchParams.get("delivery") === "tariff")
+      return apiJson({...await readDeliveryTariff(db),pickupPoints:(await pickupPoints(db,credential.storefrontId)).map(({id,name,address,hours})=>({id,name,address,hours}))});
+    if (request.method === "GET" && resource === "showcase" && path.length === 1 && url.searchParams.size === 1 && url.searchParams.has("shipments"))
+      return apiJson(await publicShipmentSnapshot(db,parseInput(z.string().uuid(),url.searchParams.get("shipments")),credential.storefrontId));
     const query=parseInput(collectionQuerySchema,Object.fromEntries(url.searchParams));
     if(request.method==="GET") {
       if (resource === "showcase" && path.length === 1) {
@@ -79,6 +85,8 @@ export async function handleStorefrontApi(request:Request,params:{store:string;r
         throw new AppError("FORBIDDEN", "Showcase stores cannot reserve stock.");
       }
       const key=parseInput(z.string().max(36).uuid(),request.headers.get("idempotency-key")),raw=await readJson(request);
+      if(resource==="showcase" && path.length===1 && z.object({action:z.literal("driver_contact")}).safeParse(raw).success)
+        return apiJson(await verifyDriverContact(db,credential.storefrontId,raw));
       if (resource === "showcase" && path.length === 1 && credential.storefrontKey === process.env.KHIDI_SHOWCASE_STOREFRONT_KEY) {
         const command = parseInput(z.object({action: z.enum(["reserve", "card_paid", "status", "cancel", "expire_due", "activate_canonical", "bank_commit", "bank_release", "bank_status"])}).passthrough(), raw);
         if (command.action === "activate_canonical") {

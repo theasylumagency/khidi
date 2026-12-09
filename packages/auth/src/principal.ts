@@ -3,7 +3,7 @@ import { users, userEntityMemberships, userPermissions, type AppDatabase, type D
 import { AppError, type UserRole, type GranularPermission, type SupportedLocale } from "@khidi/shared";
 import type { SessionTiming } from "./session-timing.ts";
 export type AuthMethod = "OFFICE_PASSWORD_TOTP" | "OFFICE_PASSKEY" | "WAREHOUSE_PIN";
-export const OFFICE_ROLES: UserRole[] = ["ADMIN", "STOCK_MANAGER", "OPERATOR", "ORDER_MANAGER", "CATALOG_REVIEWER"];
+export const OFFICE_ROLES: UserRole[] = ["ADMIN", "STOCK_MANAGER", "OPERATOR", "ORDER_MANAGER", "CATALOG_REVIEWER", "DRIVER"];
 export interface AuthenticatedPrincipal {
   userId: string;
   email: string | null;
@@ -29,7 +29,7 @@ export async function loadPrincipalByUserId(
     throw new AppError("UNAUTHORIZED", "User is not active or does not exist.");
   }
 
-  const [memberships, perms] = user.role === "CATALOG_REVIEWER" ? [[], []] : await Promise.all([
+  const [memberships, perms] = ["CATALOG_REVIEWER","DRIVER"].includes(user.role) ? [[], []] : await Promise.all([
     db.select().from(userEntityMemberships).where(eq(userEntityMemberships.userId, user.id)),
     db.select().from(userPermissions).where(eq(userPermissions.userId, user.id))
   ]);

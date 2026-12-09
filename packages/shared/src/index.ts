@@ -182,7 +182,8 @@ export const USER_ROLES = [
   "STOCK_MANAGER",
   "WAREHOUSE",
   "ORDER_MANAGER",
-  "CATALOG_REVIEWER"
+  "CATALOG_REVIEWER",
+  "DRIVER"
 ] as const;
 
 export type UserRole = (typeof USER_ROLES)[number];

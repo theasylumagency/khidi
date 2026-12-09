@@ -1063,6 +1063,7 @@ export const reservations = pgTable("reservations", {
 }, (t)=>[unique().on(t.storefrontId,t.idempotencyKey)]);
 
 export const reservationItems = pgTable("reservation_items", {
+  storeProductRef: text("store_product_ref"),
   id:uuid("id").primaryKey(),
   reservationId:uuid("reservation_id").notNull().references(()=>reservations.id),
   skuId:uuid("sku_id").notNull().references(()=>skus.id),
