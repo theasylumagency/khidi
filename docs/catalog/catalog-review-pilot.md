@@ -222,3 +222,10 @@ the answer-to-field button once (7171 oil) out of six known answers that could h
 the others stayed as answers. The card now lists such answers before finishing, with one button that
 adds them all, and asks once more before finishing without them. It never blocks: some answers say a
 value should not be shown (7362 blade length, 8014 engine oil).
+
+### Assortment status in the store (owner, 2026-12-09)
+
+„აღარ შემოვა“ (DISCONTINUED) hides the product. „დროებით არ არის“ (TEMP_OUT) keeps it visible as
+out of stock and blocks showcase orders, whatever the balance says: the current balances are
+artificial, and the reviewer's latest card is the most current information. The stock ledger is not
+changed; the product becomes orderable again when a later review marks it available.

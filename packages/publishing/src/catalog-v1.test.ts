@@ -10,7 +10,7 @@ import { fanoutStorefrontEvents } from "./webhooks.ts";
 import { projectWebhook } from "./webhook-projection.ts";
 import { createUuidV7 } from "@khidi/shared";
 import { reservationFixture } from "../../reservations/src/reservation.test-fixture.ts";
-import { activateCanonical, projectShowcaseProduct, readCanonicalActivations, readShowcasePhoto, storefrontHybridShowcase, storefrontShowcase } from "./showcase.ts";
+import { activateCanonical, projectShowcaseProduct, readCanonicalActivations, readShowcasePhoto, shownAvailability, storefrontHybridShowcase, storefrontShowcase } from "./showcase.ts";
 import { canonicalExternalId, readCanonicalPhoto, storefrontCatalogV1 } from "./catalog-v1.ts";
 import { setPrice, withdrawPrice } from "../../pricing/src/index.ts";
 
@@ -304,6 +304,26 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         await expect(reserveShowcaseOrder(tx, f.principal, createUuidV7(), { ...input,
           items: [...input.items, { productId: "at-99999999", unitPrice: 1, quantity: 1 }] })).rejects.toThrow();
         expect((await storefrontShowcase(tx, f.store.key)).products[0]?.availability.available_to_sell).toBe(60);
+        // Owner decision 2026-12-09: "temporarily unavailable" shows as out of stock until real stock exists.
+        expect([shownAvailability("TEMP_OUT", 3), shownAvailability("TEMP_OUT", null), shownAvailability("TEMP_OUT", 0),
+          shownAvailability("ACTIVE", null), shownAvailability(null, 5)]).toEqual([0, 0, 0, null, 5]);
+        const temporary = new Error("rollback temporarily unavailable");
+        await expect(tx.transaction(async tempTx => {
+          await tempTx.execute(sql`INSERT INTO catalog_feedback_entries(id,product_id,actor_id,revision,round_no,submitted,response,card)
+            VALUES (${createUuidV7()},${review},${f.actor.userId!},2,2,true,${JSON.stringify({ ...response, assortment: "TEMP_OUT" })}::jsonb,'{}')`);
+          const reviewed = async () => (await storefrontShowcase(tempTx, f.store.key)).products.find(p => p.id === legacyBaseline.id)?.availability;
+          // The card wins over the imported balance, for display and for showcase orders.
+          expect(await reviewed()).toEqual({ status: "out_of_stock", available_to_sell: 0 });
+          await expect(reserveShowcaseOrder(tempTx, f.principal, createUuidV7(), { ...input,
+            items: [{ productId: legacyBaseline.id, unitPrice: 10_000_000, quantity: 1 }] })).rejects.toThrow("Stock unavailable");
+          await tempTx.execute(sql`RESET ROLE`);
+          await tempTx.execute(sql`UPDATE stock_pools SET active=false WHERE id=(SELECT availability_pool_id FROM storefronts WHERE id=${f.store.id})`);
+          await tempTx.execute(sql`SET LOCAL ROLE hub_app`);
+          expect(await reviewed()).toEqual({ status: "out_of_stock", available_to_sell: 0 });
+          expect((await storefrontShowcase(tempTx, f.store.key)).products.find(p => p.id === baseline.id)?.availability)
+            .toEqual({ status: "confirm_with_store", available_to_sell: null });
+          throw temporary;
+        })).rejects.toBe(temporary);
         for (const payment of ["card", undefined, "cash"] as const) {
           const isolate = new Error("rollback card scenario");
           await expect(tx.transaction(async cardTx => {
