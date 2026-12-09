@@ -95,6 +95,8 @@ export async function shipmentCommand(db:DbExecutor,userId:string,key:string,raw
           if(["transit","ready","collected","delivered"].includes(input.state) &&
             (["CARD","BANK_INSTALLMENT"].includes(String(request.payment_method)) && !["COMMITTED","HANDED_OVER"].includes(String(request.reservation_status)) ||
              ["EXPIRED","RELEASED"].includes(String(request.reservation_status)))) throw new AppError("PRECONDITION_FAILED","Reservation or payment is not confirmed.");
+          if (input.state==="transit" && (await tx.execute(sql`select 1 from delivery_change_requests where request_id=${input.request} and state='approved'`)).rowCount)
+            throw new AppError("PRECONDITION_FAILED","Waiting for the store to apply the approved address.");
           if (["transit","collected"].includes(input.state) && request.status !== "HANDED_OVER")
             throw new AppError("PRECONDITION_FAILED","Warehouse handover required.");
           if (input.state === "ready" && !["PICKED","HANDED_OVER"].includes(String(request.status)))

@@ -1,5 +1,5 @@
 import { CancelDeliveryItem } from "../../../components/cancel-delivery-item.tsx";
-import { deliveryChanges } from "@khidi/fulfillment/delivery-changes";
+import { changeOrderLink,deliveryChanges } from "@khidi/fulfillment/delivery-changes";
 import { DeliveryChangeReview } from "../../../components/delivery-change-review.tsx";
 import { deliveryRefunds } from "@khidi/fulfillment/delivery-finance";
 import { RefundEditor } from "../../../components/refund-editor.tsx";
@@ -38,7 +38,7 @@ export default async function FulfillmentDetail({params}:{params:Promise<{id:str
     <TableScroll><table><thead><tr>{["time","status","confirmation","executor","trigger","reason"].map((k)=><th key={k}>{t(("fulfillment."+k) as TranslationKey)}</th>)}</tr></thead><tbody>{detail.history.map((h)=><tr key={h.id}>
       <td>{date(h.createdAt)}</td><td>{t(("fulfillment."+h.toStatus) as TranslationKey)}</td><td>{h.confirmation?t(("fulfillment."+h.confirmation) as TranslationKey):"—"}</td><td>{t(("fulfillment."+h.actorType) as TranslationKey)}<small> · {h.actorId}</small></td><td>{h.triggerApiKeyId??"—"}</td><td>{h.reason??"—"}</td>
     </tr>)}</tbody></table></TableScroll>
-    <DeliveryChangeReview request={id} changes={await deliveryChanges(getDb(),id)}/>
+    <DeliveryChangeReview request={id} link={await changeOrderLink(getDb(),id)} changes={await deliveryChanges(getDb(),id)}/>
     {receipt&&<section><h2>{t("shipment.mail_receipt")}</h2><p>{date(new Date(receipt.observed))}</p>
       <ul>{(["queued","sent","failed","skipped"] as const).map(key=><li key={key}>{t(("shipment.mail_"+key) as TranslationKey)} · {receipt[key]}</li>)}</ul></section>}
     <h2>{t("fulfillment.units")}</h2><TableScroll><table><thead><tr>{["time","product","step","confirmation","quantity","reason"].map((k)=><th key={k}>{t(("fulfillment."+k) as TranslationKey)}</th>)}</tr></thead><tbody>{detail.confirmations.map((c)=><tr key={c.id}>

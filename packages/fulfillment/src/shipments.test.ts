@@ -1,5 +1,5 @@
 import { cancelDeliveryItem } from "./item-cancellation.ts";
-import { requestDeliveryChange,reviewDeliveryChange,deliveryChanges } from "./delivery-changes.ts";
+import { acknowledgeAddress,requestDeliveryChange,reviewDeliveryChange,deliveryChanges } from "./delivery-changes.ts";
 import { expect,it } from "vitest";
 import { eq,sql } from "drizzle-orm";
 import { fulfillmentLines,users } from "@khidi/db";
@@ -83,6 +83,9 @@ it("releases a cancelled unit once, prepares the remaining stock, and completes 
   const request=receipt.body.fulfillmentRequestId!,reservation=receipt.body.reservationId!;
   await f.db.execute(sql`insert into order_delivery_terms(reservation_id,tariff_revision,subtotal_minor,fee_minor) values(${reservation},1,3000,1500)`);
   const [line]=await unallocatedItems(f.db,request),key=createUuidV7();
+  const edit={action:"request_change",request,id:createUuidV7(),kind:"address",source:"customer",number:"AT-100001"};
+  await requestDeliveryChange(f.db,f.principal,edit);
+  await reviewDeliveryChange(f.db,user,createUuidV7(),{op:"review_change",id:edit.id,request,revision:1,state:"approved",reason:"Customer confirmed the updated address"});
   const cmd={op:"cancel_item",request,item:line!.item,quantity:1,amount:1000,customerAgreed:true,reason:"Customer confirmed"};
   await expect(cancelDeliveryItem(f.db,user,createUuidV7(),{...cmd,amount:999})).rejects.toThrow(/Amount/);
   await cancelDeliveryItem(f.db,user,key,cmd);
@@ -94,7 +97,13 @@ it("releases a cancelled unit once, prepares the remaining stock, and completes 
   });
   await handoverOrder(f.db,staff,createUuidV7(),{fulfillmentRequestId:request});
   const shipment=(await shipmentCommand(f.db,user,createUuidV7(),{op:"allocate",request,driver:null,lines:[{item:line!.item,quantity:2}]})).body.shipment;
-  await shipmentCommand(f.db,user,createUuidV7(),{op:"transition",request,shipment,state:"transit",revision:1});
+  const depart={op:"transition",request,shipment,state:"transit",revision:1};
+  await expect(shipmentCommand(f.db,user,createUuidV7(),depart)).rejects.toThrow(/approved address/);
+  const applied={action:"address_applied",id:edit.id,request,revision:2};
+  await expect(acknowledgeAddress(f.db,{...f.principal,storefrontId:createUuidV7()},applied)).rejects.toMatchObject({code:"CONFLICT"});
+  await acknowledgeAddress(f.db,f.principal,applied);
+  expect(await acknowledgeAddress(f.db,f.principal,applied)).toEqual({applied:true});
+  await shipmentCommand(f.db,user,createUuidV7(),depart);
   await shipmentCommand(f.db,user,createUuidV7(),{op:"transition",request,shipment,state:"delivered",revision:2});
   const snapshot=await publicShipmentSnapshot(f.db,request,f.principal.storefrontId);
   expect(snapshot.summary).toBe("delivered");
