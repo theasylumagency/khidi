@@ -11,10 +11,14 @@ import { z } from "zod";
 import { databaseNow, demand, movement, scheduleExpiry, type Line, type StorefrontPrincipal } from "./internal.ts";
 
 export const showcaseOrderSchema = z.object({
-  action: z.literal("reserve"), payment: z.enum(["cash", "card"]).optional(), confirmBy: z.string().datetime(), delivery: z.enum(["pickup", "delivery"]),
+  action: z.literal("reserve"),
+  payment: z.enum(["cash", "card"]).optional(),
+  onlinePayment: z.enum(["CARD", "BANK_INSTALLMENT"]).optional(),
+  orderNumber: z.string().regex(/^[A-Z]{1,8}-[0-9]{1,16}$/).optional(), confirmBy: z.string().datetime(), delivery: z.enum(["pickup", "delivery"]),
   items: z.array(z.object({ productId: z.string().max(40).regex(/^(?:at-[1-9]\d*|p-[a-f0-9]{32})$/),
     quantity: z.number().int().min(1).max(999), unitPrice: z.number().int().positive().max(2147483647) }).strict()).min(1).max(100)
-}).strict().refine(input => new Set(input.items.map(item => item.productId)).size === input.items.length);
+}).strict().refine(input => Boolean(input.onlinePayment) === Boolean(input.orderNumber) && !(input.onlinePayment && input.payment))
+  .refine(input => new Set(input.items.map(item => item.productId)).size === input.items.length);
 
 export async function reserveShowcaseItems(ctx: DomainTransactionContext, p: StorefrontPrincipal, key: string,
   input: z.infer<typeof showcaseOrderSchema>) {
@@ -37,14 +41,14 @@ export async function reserveShowcaseItems(ctx: DomainTransactionContext, p: Sto
   const rows = await readShowcaseRows(ctx.tx, store.key, ids);
   const activated = new Map((await readCanonicalActivations(ctx.tx,store.id)).map(a=>[a.external_id,a]));
   const deliveryPolicy = input.delivery === "pickup" ? "PAY_ON_PICKUP" : "CASH_ON_DELIVERY";
-  const paymentMethod = input.payment === "card" ? "CARD" : deliveryPolicy;
+  const paymentMethod = input.onlinePayment ?? (input.payment === "card" ? "CARD" : deliveryPolicy);
   const timeout = store.reservationPolicyJson[paymentMethod];
   demand(Number.isInteger(timeout) && timeout > 0, "Invalid reservation timeout.");
   const now = await databaseNow(ctx.tx);
   const remaining = Date.parse(input.confirmBy) - now.getTime();
   demand(remaining > 0 && remaining <= 20 * 60_000, "Checkout confirmation window expired.");
   const [header] = await ctx.tx.insert(reservations).values({ id: createUuidV7(), storefrontId: store.id,
-    storefrontOrderRef: key, paymentMethod, showcasePaymentDeclared: input.payment !== undefined, fulfillmentMode: "CONTROLLED_FULFILLMENT", showcaseHold: true,
+    storefrontOrderRef: input.orderNumber ?? key, paymentMethod, showcasePaymentDeclared: input.payment !== undefined || input.onlinePayment !== undefined, fulfillmentMode: "CONTROLLED_FULFILLMENT", showcaseHold: true,
     expiresAt: new Date(now.getTime() + (input.payment === "card" ? Math.min(timeout * 1000, remaining) : timeout * 1000)), createdByApiKeyId: p.apiKeyId, idempotencyKey: key }).returning();
   const lines: Line[] = [];
   const pools = new Map<string, string>();
