@@ -123,18 +123,25 @@ export function projectShowcaseProduct(b: Baseline, reviewed: ReviewedFields, pr
   };
 }
 
+/**
+ * Owner decision 2026-12-09: a reviewer's "temporarily unavailable" is shown as out of stock until real
+ * stock exists. Only the shown status changes; reservations still read the real balance.
+ */
+export function shownAvailability(assortment: string | null, available: number | null) {
+  return assortment === "TEMP_OUT" && !((available ?? 0) > 0) ? 0 : available;
+}
 /** Stock and order eligibility use the same store, pool, vocabulary and editorial projection. */
 export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externalIds?: string[]) {
   if (!storeKey || storeKey !== process.env.KHIDI_SHOWCASE_STOREFRONT_KEY) throw new AppError("NOT_FOUND", "Showcase unavailable.");
   const rows = await tx.execute<{ baseline: Baseline; approved_fields: ReviewedFields; eligible: boolean;
     sku_id: string; allocation_id: string | null; pool_id: string | null; available: number | null; changed_at: string;
     price_id: string | null; price_kind: "SET" | "WITHDRAWN" | null; price_minor: number | null;
-    price_currency: string | null; price_vat: boolean | null; photo_asset_keys: Record<string, string>; photo_previews: Record<string, Preview> }>(sql`
+    price_currency: string | null; price_vat: boolean | null; assortment: string | null; photo_asset_keys: Record<string, string>; photo_previews: Record<string, Preview> }>(sql`
     SELECT v.baseline, v.approved_fields, v.sku_id, a.id AS allocation_id, pool.id AS pool_id,
       CASE WHEN NOT s.is_composed_bundle AND s.identity_confidence <> 'CONFLICT' THEN ab.available_to_sell END AS available,
       GREATEST(s.updated_at, v.reviewed_at, ab.updated_at, price.set_at) AS changed_at,
       price.id AS price_id, price.kind AS price_kind, price.base_price_minor AS price_minor,
-      price.currency AS price_currency, price.vat_included AS price_vat,
+      price.currency AS price_currency, price.vat_included AS price_vat, f.response->>'assortment' AS assortment,
       COALESCE(review_photos.asset_keys, '{}'::jsonb) AS photo_asset_keys,
       COALESCE(review_photos.previews, '{}'::jsonb) AS photo_previews,
       s.lifecycle_state <> 'ARCHIVED' AND v.baseline->'visible' = 'true'::jsonb
@@ -179,8 +186,9 @@ export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externa
     const basePrice = row.price_id === null ? row.baseline.price.base
       : row.price_kind === "SET" && row.price_currency === "GEL" && (row.price_minor ?? 0) > 0
         ? row.price_minor! / 100 : null;
+    const shown = shownAvailability(row.assortment, row.available);
     return { ...row, product: row.eligible
-      ? projectShowcaseProduct(row.baseline, row.approved_fields, terms, row.available, basePrice, row.photo_asset_keys, row.photo_previews) : null };
+      ? projectShowcaseProduct(row.baseline, row.approved_fields, terms, shown, basePrice, row.photo_asset_keys, row.photo_previews) : null };
   });
 }
 

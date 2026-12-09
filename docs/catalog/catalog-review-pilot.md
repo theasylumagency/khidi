@@ -222,3 +222,9 @@ the answer-to-field button once (7171 oil) out of six known answers that could h
 the others stayed as answers. The card now lists such answers before finishing, with one button that
 adds them all, and asks once more before finishing without them. It never blocks: some answers say a
 value should not be shown (7362 blade length, 8014 engine oil).
+
+### Assortment status in the store (owner, 2026-12-09)
+
+„აღარ შემოვა“ (DISCONTINUED) hides the product. „დროებით არ არის“ (TEMP_OUT) keeps it visible and
+shows it as out of stock until the Hub has real stock for it; real stock always wins, and
+reservations read only the real balance.
