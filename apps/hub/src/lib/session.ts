@@ -21,6 +21,7 @@ export async function isSharedWarehouseBrowser(): Promise<boolean> {
 export async function getCurrentPrincipal(options?: {
   throwOnUnavailable?: boolean;
   allowCatalogReviewer?: boolean;
+  allowDriver?: boolean;
 }): Promise<AuthenticatedPrincipal | null> {
   if((await headers()).get("host")?.toLowerCase()===storefrontApiHost()) notFound();
   const cookieStore = await cookies();
@@ -32,6 +33,7 @@ export async function getCurrentPrincipal(options?: {
   try {
     const db = getDb();
     const principal = await verifySessionToken(db, rawToken);
+    if (principal.role === "DRIVER" && !options?.allowDriver) return null;
     if (principal.role === "CATALOG_REVIEWER" && !options?.allowCatalogReviewer) return null;
     return principal;
   } catch (error) {
@@ -43,7 +45,7 @@ export async function getCurrentPrincipal(options?: {
 export async function requirePageAuth(options?: {
   allowedRoles?: UserRole[];
 }): Promise<AuthenticatedPrincipal> {
-  const principal = await getCurrentPrincipal({ allowCatalogReviewer: true });
+  const principal = await getCurrentPrincipal({ allowCatalogReviewer: true, allowDriver: true });
   if (!principal) {
     redirect("/login");
   }
@@ -52,6 +54,7 @@ export async function requirePageAuth(options?: {
     redirect("/review");
   }
 
+  if (principal.role === "DRIVER" && !options?.allowedRoles?.includes("DRIVER")) redirect("/driver");
   if (options?.allowedRoles && !options.allowedRoles.includes(principal.role)) {
     redirect("/?forbidden=1");
   }

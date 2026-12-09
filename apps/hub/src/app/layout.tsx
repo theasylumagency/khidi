@@ -34,7 +34,11 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const principal = await getCurrentPrincipal({ allowCatalogReviewer: true });
+  const principal = await getCurrentPrincipal({ allowCatalogReviewer: true, allowDriver: true });
+  if (principal?.role === "DRIVER") return <html lang="ka"><body>
+    {principal.sessionTiming && <SessionIdleMonitor key={principal.sessionId} timing={principal.sessionTiming}/>}
+    <header><Link href="/driver">{t("shipment.driver")}</Link>{principal.sessionId && <LogoutButton sessionId={principal.sessionId}/>}</header>
+    <main>{children}</main></body></html>;
   if (principal?.role === "CATALOG_REVIEWER") {
     return (
       <html lang="ka">

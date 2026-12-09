@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { fulfillmentHistory, fulfillmentLines, fulfillmentRequests, reservationItems, reservations, scanTasks, unitConfirmations, users, workflowCommands, type DbExecutor } from "@khidi/db";
 import { withDomainTransaction, type DomainTransactionContext } from "@khidi/domain";
 import { applyWorkflowStockMovements, workflowActor, type WorkflowPrincipal } from "@khidi/inventory/workflow";
@@ -116,6 +116,8 @@ export async function settleShowcaseCard(db: DbExecutor, p: StorefrontPrincipal,
       return { status: 409, body: { code: "CARD_HOLD_CLOSED" } };
     }
     const items = await ctx.tx.select().from(reservationItems).where(eq(reservationItems.reservationId, h.id));
+    const terms=(await ctx.tx.execute(sql`select fee_minor from order_delivery_terms where reservation_id=${h.id}`)).rows[0];
+    demand(!terms || terms.fee_minor===input.deliveryFee,"Delivery fee differs from the saved tariff.");
     demand(items.length > 0 && items.every(i => i.currency === input.currency && i.finalUnitPriceMinor !== null)
       && items.reduce((sum, i) => sum + i.quantity * i.finalUnitPriceMinor!, input.deliveryFee) === input.amount, "Card amount does not match the frozen order.");
     const [card] = await ctx.tx.update(reservations).set({ paymentMethod: "CARD", showcaseCardPaymentId: input.paymentId })
@@ -204,7 +206,7 @@ export async function confirmFulfillmentUnit(db:DbExecutor,p:Staff,key:string,ra
     const line=lines.find((l)=>l.id===input.lineId),snapshot=state.lines.find((l)=>l.id===line?.reservationLineId);
     demand(line && snapshot,"Fulfillment line not found.");
     if(input.confirmation.method==="MANUAL") await staffRole(ctx.tx,p,["ADMIN","ORDER_MANAGER"]);
-    if(input.action==="PICK") demand(["REQUESTED","PICKING"].includes(request.status) && line.pickedQuantity<line.quantity,"This unit cannot be picked.");
+    if(input.action==="PICK") demand(["REQUESTED","PICKING"].includes(request.status) && line.pickedQuantity<snapshot.quantity-snapshot.releasedQuantity,"This unit cannot be picked.");
     else demand((request.status==="CANCELLED" || request.status==="ACTION_REQUIRED") && staged(line)>0,"Only staged units awaiting return can be returned.");
     if(input.confirmation.method==="SCAN") {
       const identity=await resolveScanIdentity(ctx.tx,ctx.actor,normalizeScan(input.confirmation.identifier),{allowCreate:false});
@@ -219,7 +221,7 @@ export async function confirmFulfillmentUnit(db:DbExecutor,p:Staff,key:string,ra
     if(input.action==="PICK") line.pickedQuantity++; else line.returnedQuantity++;
     await ctx.tx.update(fulfillmentLines).set({pickedQuantity:line.pickedQuantity,returnedQuantity:line.returnedQuantity}).where(eq(fulfillmentLines.id,line.id));
     let status=request.status;
-    if(input.action==="PICK") status=lines.every((l)=>l.pickedQuantity===l.quantity) ? "PICKED" : "PICKING";
+    if(input.action==="PICK") status=state.lines.every(l=>lines.find(physical=>physical.reservationLineId===l.id)?.pickedQuantity===l.quantity-l.releasedQuantity) ? "PICKED" : "PICKING";
     else if(request.requiresReturnToShelf) {
       await releaseQuantities(ctx,p,state,new Map([[snapshot.id,1]]),request.id);
       const pending=lines.some((l)=>staged(l)>0);
@@ -242,15 +244,17 @@ export async function handoverOrder(db:DbExecutor,p:Staff,key:string,raw:unknown
   const input=parseInput(requestSchema,raw);
   return workflowCommand<OrderResponse>(db,p,"handover",key,input,async(ctx)=>{
     const {state,request,lines}=await requestState(ctx,p,input.fulfillmentRequestId);
-    demand(request.status==="PICKED" && lines.every((l)=>staged(l)===l.quantity),"Every line must be picked before full handover.");
+    demand(request.status==="PICKED" && lines.every((l)=>staged(l)===l.quantity-(state.lines.find(s=>s.id===l.reservationLineId)?.releasedQuantity??0)),"Every line must be picked before full handover.");
     const batch=state.lines.flatMap((line)=>{
-      const handover=movement(line,state.pools.get(line.allocationId)!,"HANDOVER_OUT",line.quantity,request.id);
-      return isCod(state.header.paymentMethod) ? [movement(line,state.pools.get(line.allocationId)!,"COMMIT",line.quantity,request.id),handover] : [handover];
+      const quantity=line.quantity-line.releasedQuantity;
+      if(!quantity)return [];
+      const handover=movement(line,state.pools.get(line.allocationId)!,"HANDOVER_OUT",quantity,request.id);
+      return isCod(state.header.paymentMethod) ? [movement(line,state.pools.get(line.allocationId)!,"COMMIT",quantity,request.id),handover] : [handover];
     });
     await applyWorkflowStockMovements(ctx.tx,p,batch);
     if(isCod(state.header.paymentMethod)) await ctx.emitOutboxEvent({eventType:"STOCK_COMMITTED",storefrontId:state.header.storefrontId,aggregateType:"reservation",aggregateId:state.header.id,
       payload:{reservationId:state.header.id,status:"HANDED_OVER"},consumers:["storefront:"+state.header.storefrontId]});
-    for(const line of lines) await ctx.tx.update(fulfillmentLines).set({handedOverQuantity:line.quantity}).where(eq(fulfillmentLines.id,line.id));
+    for(const line of lines) await ctx.tx.update(fulfillmentLines).set({handedOverQuantity:staged(line)}).where(eq(fulfillmentLines.id,line.id));
     const confirmations=await ctx.tx.select().from(unitConfirmations).where(and(eq(unitConfirmations.fulfillmentRequestId,request.id),eq(unitConfirmations.action,"PICK_TO_STAGING")));
     const confirmation:Provenance=confirmations.some((c)=>c.method==="MANUAL") ? "MANUAL" : "SCAN";
     await history(ctx,p,request,"HANDED_OVER","FULFILLMENT_HANDED_OVER",confirmation);
@@ -264,7 +268,9 @@ export async function handoverOrder(db:DbExecutor,p:Staff,key:string,raw:unknown
 
 export async function cancelLocked(ctx:DomainTransactionContext,p:WorkflowPrincipal,state:LockedReservation,reason:string) {
   demand(["RESERVED","COMMITTED"].includes(state.header.status),"This order is already closed.");
-  const [request]=await ctx.tx.select().from(fulfillmentRequests).where(eq(fulfillmentRequests.reservationId,state.header.id));
+  const [request]=await ctx.tx.select().from(fulfillmentRequests).where(eq(fulfillmentRequests.reservationId,state.header.id)).for("update");
+  if(request) demand(!(await ctx.tx.execute(sql`select id from delivery_shipments where request_id=${request.id}
+    and status in ('transit','delivered','collected','returning') limit 1`)).rowCount,"Resolve shipped items before cancelling.");
   const lines=request ? await ctx.tx.select().from(fulfillmentLines).where(eq(fulfillmentLines.fulfillmentRequestId,request.id)) : [];
   const amounts=new Map(state.lines.map((l)=>{const physical=lines.find((f)=>f.reservationLineId===l.id);return [l.id,l.quantity-l.releasedQuantity-(physical ? staged(physical)+physical.lostQuantity+physical.handedOverQuantity : 0)];}));
   await releaseQuantities(ctx,p,state,amounts,request?.id);

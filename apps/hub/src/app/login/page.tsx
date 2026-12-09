@@ -13,12 +13,12 @@ export const dynamic = "force-dynamic";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ session?: string;setup?:string }> }) {
   const query=await searchParams;
-  const existingPrincipal = await getCurrentPrincipal({ allowCatalogReviewer: true });
+  const existingPrincipal = await getCurrentPrincipal({ allowCatalogReviewer: true, allowDriver: true });
   if (query.setup === "1") {
     return <SignInStage><UserSetup sessionId={existingPrincipal?.sessionId} registeredDevice={Boolean(await getRegisteredDevicePinContext())} /></SignInStage>;
   }
   if (existingPrincipal) {
-    redirect(existingPrincipal.role === "CATALOG_REVIEWER" ? "/review" : "/");
+    redirect(existingPrincipal.role === "CATALOG_REVIEWER" ? "/review" : existingPrincipal.role === "DRIVER" ? "/driver" : "/");
   }
 
   const [devicePinContext, sharedWarehouseDevice, cookieStore] = await Promise.all([

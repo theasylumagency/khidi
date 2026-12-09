@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { allocations, bundleComponents, reservationItems, reservationLines, reservations, storefronts } from "@khidi/db";
 import type { DomainTransactionContext } from "@khidi/domain";
 import { acquireDomainLocks, IDENTITY_CATALOG_LOCK, INVENTORY_CONFIGURATION_LOCK, priceLockKey } from "@khidi/domain/locking";
@@ -12,6 +12,7 @@ import { databaseNow, demand, movement, scheduleExpiry, type Line, type Storefro
 
 export const showcaseOrderSchema = z.object({
   action: z.literal("reserve"),
+  tariff: z.object({revision:z.number().int().positive(), feeMinor:z.number().int().min(0).max(2147483647),pickupId:z.string().uuid().optional()}).strict().optional(),
   payment: z.enum(["cash", "card"]).optional(),
   onlinePayment: z.enum(["CARD", "BANK_INSTALLMENT"]).optional(),
   orderNumber: z.string().regex(/^[A-Z]{1,8}-[0-9]{1,16}$/).optional(), confirmBy: z.string().datetime(), delivery: z.enum(["pickup", "delivery"]),
@@ -50,6 +51,21 @@ export async function reserveShowcaseItems(ctx: DomainTransactionContext, p: Sto
   const [header] = await ctx.tx.insert(reservations).values({ id: createUuidV7(), storefrontId: store.id,
     storefrontOrderRef: input.orderNumber ?? key, paymentMethod, showcasePaymentDeclared: input.payment !== undefined || input.onlinePayment !== undefined, fulfillmentMode: "CONTROLLED_FULFILLMENT", showcaseHold: true,
     expiresAt: new Date(now.getTime() + (input.payment === "card" ? Math.min(timeout * 1000, remaining) : timeout * 1000)), createdByApiKeyId: p.apiKeyId, idempotencyKey: key }).returning();
+  if (input.tariff) {
+    const subtotal = input.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+    demand(Number.isSafeInteger(subtotal) && subtotal <= 2147483647, "Invalid order total.");
+    await ctx.tx.execute(sql`select pg_advisory_xact_lock_shared(hashtext('delivery-tariff'))`);
+    const rule = await ctx.tx.execute(sql`select revision,threshold_minor,fee_minor from delivery_tariffs order by revision desc limit 1`);
+    const tariff = rule.rows[0] as {revision:number;threshold_minor:number;fee_minor:number} | undefined;
+    demand(tariff && tariff.revision === input.tariff.revision && input.tariff.feeMinor === (input.delivery === "pickup" || subtotal >= tariff.threshold_minor ? 0 : tariff.fee_minor),
+      "Delivery charge does not match the saved tariff.");
+    if(input.delivery === "pickup") {
+      demand(input.tariff.pickupId && (await ctx.tx.execute(sql`select id from pickup_locations where id=${input.tariff.pickupId} and storefront_id=${store.id} and active for share`)).rowCount,
+        "Pickup location does not belong to this store.");
+    } else demand(!input.tariff.pickupId,"Unexpected pickup location.");
+    await ctx.tx.execute(sql`insert into order_delivery_terms (reservation_id,tariff_revision,subtotal_minor,fee_minor,pickup_id)
+      values (${header!.id},${input.tariff.revision},${subtotal},${input.tariff.feeMinor},${input.tariff.pickupId??null})`);
+  }
   const lines: Line[] = [];
   const pools = new Map<string, string>();
   const prices = [];
@@ -65,7 +81,7 @@ export async function reserveShowcaseItems(ctx: DomainTransactionContext, p: Sto
       demand(facts.stock.availableToSell>=item.quantity && item.unitPrice>=facts.price.basePriceMinor!,"Stock unavailable or price below source floor.");
       assertBundleSingleOwner(facts.stock.composedBundle,facts.stock.components);
       const [entry]=await ctx.tx.insert(reservationItems).values({id:createUuidV7(),reservationId:header!.id,
-        skuId:canonical.sku_id,quantity:item.quantity,composedBundle:facts.stock.composedBundle,
+        storeProductRef:item.productId,skuId:canonical.sku_id,quantity:item.quantity,composedBundle:facts.stock.composedBundle,
         basePriceMinor:facts.price.basePriceMinor!,basePriceId:facts.price.id,currency:"GEL",vatIncluded:facts.price.vatIncluded}).returning();
       for(const component of facts.stock.components) {
         demand(component.allocationId && component.poolId && lockedIds.has(component.skuId) && lockedAllocations.has(component.allocationId),
@@ -89,7 +105,7 @@ export async function reserveShowcaseItems(ctx: DomainTransactionContext, p: Sto
     const basePriceMinor = Math.round((row.product.price.base ?? 0) * 100);
     demand(basePriceMinor > 0 && item.unitPrice >= basePriceMinor, "Price unavailable or below the source floor.");
     const [entry] = await ctx.tx.insert(reservationItems).values({ id: createUuidV7(), reservationId: header!.id,
-      skuId: row.sku_id, quantity: item.quantity, composedBundle: false, basePriceMinor, currency: "GEL",
+      storeProductRef: item.productId, skuId: row.sku_id, quantity: item.quantity, composedBundle: false, basePriceMinor, currency: "GEL",
       basePriceId: row.price_id, vatIncluded: row.price_vat }).returning();
     const [line] = await ctx.tx.insert(reservationLines).values({ id: createUuidV7(), reservationId: header!.id,
       itemId: entry!.id, skuId: row.sku_id, allocationId: row.allocation_id, quantity: item.quantity, showcaseHold: true }).returning();

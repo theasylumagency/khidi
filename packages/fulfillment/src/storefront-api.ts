@@ -3,7 +3,7 @@ import { fulfillmentHistory, fulfillmentRequests, reservationExpiryJobs, reserva
 import { authorizeWorkflowPrincipal } from "@khidi/inventory/workflow";
 import { lockReservation, workflowCommand } from "@khidi/reservations/internal";
 import { parseInput, type StorefrontPrincipal } from "@khidi/reservations";
-import { AppError } from "@khidi/shared";
+import { AppError,enabledShowcaseStore } from "@khidi/shared";
 import { executeIdempotent } from "@khidi/domain";
 import { executeReservationExpiry } from "./jobs.ts";
 import { z } from "zod";
@@ -46,13 +46,13 @@ export async function cancelStorefrontFulfillment(db:DbExecutor,p:StorefrontPrin
 /** Run only due jobs owned by the authenticated pilot. The ordinary worker can safely race this poll. */
 export async function expireDueShowcaseReservations(db: DbExecutor, p: StorefrontPrincipal, requestId?: string) {
   await authorizeWorkflowPrincipal(db, p);
-  const storeKey = process.env.KHIDI_SHOWCASE_STOREFRONT_KEY;
-  if (!storeKey) throw new AppError("NOT_FOUND", "Showcase unavailable.");
+  const [store]=await db.select({key:storefronts.key}).from(storefronts).where(and(eq(storefronts.id,p.storefrontId),eq(storefronts.active,true)));
+  if (!enabledShowcaseStore(store?.key)) throw new AppError("NOT_FOUND", "Showcase unavailable.");
   const jobs = await db.select({ id: reservationExpiryJobs.id }).from(reservationExpiryJobs)
     .innerJoin(reservations, eq(reservations.id, reservationExpiryJobs.reservationId))
     .innerJoin(storefronts, eq(storefronts.id, reservations.storefrontId))
     .innerJoin(fulfillmentRequests, eq(fulfillmentRequests.reservationId, reservations.id))
-    .where(and(eq(storefronts.key, storeKey), eq(storefronts.id, p.storefrontId), eq(storefronts.active, true),
+    .where(and(eq(storefronts.id, p.storefrontId), eq(storefronts.active, true),
       eq(reservations.showcaseHold, true), eq(reservations.status, "RESERVED"), isNull(reservationExpiryJobs.processedAt),
       eq(reservationExpiryJobs.expiresAt, reservations.expiresAt), sql`${reservationExpiryJobs.expiresAt} <= clock_timestamp()`,
       requestId ? eq(fulfillmentRequests.id, requestId) : undefined))
