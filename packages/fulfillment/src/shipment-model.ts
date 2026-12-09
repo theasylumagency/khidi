@@ -3,7 +3,7 @@ export const nextShipmentStates = {
   ready:["collected","cancelled"], returning:["returned"], returned:[], cancelled:[], delivered:[], collected:[]
 } as const;
 export type ShipmentState = keyof typeof nextShipmentStates;
-export type Issue = "address" | "recipient" | "transport" | "weather";
+export type Issue = "address" | "recipient" | "transport" | "weather" | "refused" | "road" | "other";
 export function allowedShipmentStates(from:ShipmentState, pickup:boolean):ShipmentState[] {
   const next:readonly ShipmentState[] = nextShipmentStates[from];
   return next.filter(state => pickup ? state !== "transit" : state !== "ready");

@@ -5,6 +5,8 @@
   "type": "module",
   "exports": {
     "./delivery-finance": "./src/delivery-finance.ts",
+    "./item-cancellation": "./src/item-cancellation.ts",
+    "./delivery-changes": "./src/delivery-changes.ts",
     "./shipments": "./src/shipments.ts",
     "./shipment-model": "./src/shipment-model.ts",
     "./delivery-tariff": "./src/delivery-tariff.ts",

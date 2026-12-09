@@ -35,7 +35,7 @@ export function ShipmentEditor({request,pickup,remaining=[],drivers=[],shipments
       const cmd={shipment:s.id,revision:s.revision};
       const active=["preparing","ready","transit"].includes(s.status);
       return <fieldset key={s.id} disabled={busy}><legend>{label(s.status)}</legend>
-        {driver && <button type="button" onClick={async()=>{
+        {driver && active && <button type="button" onClick={async()=>{
           try {const result=await fulfillmentPost("/api/shipments",{op:"contact",shipment:s.id},crypto.randomUUID());window.location.assign(String(result.url));}
           catch(e){setError(e instanceof Error?e.message:t("scanning.error"));}
         }}>{label("contact")}</button>}
@@ -43,9 +43,9 @@ export function ShipmentEditor({request,pickup,remaining=[],drivers=[],shipments
         {s.issue && <p>{label("issue")} · {label(s.issue)}</p>}
         {allowedShipmentStates(s.status,pickup).filter(state=>!driver || (s.status==="preparing" && state==="transit") || (s.status==="transit" && ["delivered","returning"].includes(state))).map(state=>
           <button type="button" key={state} onClick={()=>void send({...cmd,op:"transition",state})}>{label(state)}</button>)}
-        {active && <form onSubmit={e=>{e.preventDefault();void send({...cmd,op:"issue",issue:new FormData(e.currentTarget).get("issue")||null});}}>
-          <label>{label("issue")} <select name="issue" defaultValue={s.issue??""}>{["","address","recipient","transport","weather"].map(k=><option value={k} key={k}>{label(k||"noIssue")}</option>)}</select></label>
-          <button>{label("save")}</button></form>}
+        {active && <form onSubmit={e=>{e.preventDefault();void send({...cmd,op:"issue",issue:new FormData(e.currentTarget).get("issue")||null,note:new FormData(e.currentTarget).get("note")||""});}}>
+          <label>{label("issue")} <select name="issue" defaultValue={s.issue??""}>{["","address","recipient","refused","road","transport","weather","other"].map(k=><option value={k} key={k}>{label(k||"noIssue")}</option>)}</select></label>
+          <label>{label("internalNote")} <textarea name="note" maxLength={400}/></label><button>{label("save")}</button></form>}
         {active && !driver && !pickup && <form onSubmit={e=>{e.preventDefault();void send({...cmd,op:"assign",driver:new FormData(e.currentTarget).get("driver")||null});}}>
           {driverField(s.driver)} <button>{label("assign")}</button></form>}
       </fieldset>;

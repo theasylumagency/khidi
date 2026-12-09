@@ -1,3 +1,5 @@
+import { cancelDeliveryItem } from "@khidi/fulfillment/item-cancellation";
+import { reviewDeliveryChange } from "@khidi/fulfillment/delivery-changes";
 import { getDb } from "@khidi/db";
 import { AppError } from "@khidi/shared";
 import { assertRoleAllowed } from "@khidi/auth";
@@ -17,6 +19,16 @@ export async function POST(request:Request) {
     if(input.op==="contact") {
       assertRoleAllowed(principal,["DRIVER"]);
       return Response.json(await driverContactLink(getDb(),principal.userId,input.shipment),{headers:{"Cache-Control":"no-store"}});
+    }
+    if(input.op==="cancel_item"){
+      assertRoleAllowed(principal,["ADMIN","ORDER_MANAGER"]);
+      const result=await cancelDeliveryItem(getDb(),principal.userId,request.headers.get("idempotency-key")??"",input);
+      return Response.json(result.body,{status:result.status});
+    }
+    if(input.op==="review_change"){
+      assertRoleAllowed(principal,["ADMIN","ORDER_MANAGER"]);
+      const result=await reviewDeliveryChange(getDb(),principal.userId,request.headers.get("idempotency-key")??"",input);
+      return Response.json(result.body,{status:result.status});
     }
     const result = await shipmentCommand(getDb(),principal.userId,request.headers.get("idempotency-key")??"",input);
     return Response.json(result.body,{status:result.status,headers:{"Cache-Control":"no-store"}});

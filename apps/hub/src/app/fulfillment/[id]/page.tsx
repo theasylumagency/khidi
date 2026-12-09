@@ -1,3 +1,6 @@
+import { CancelDeliveryItem } from "../../../components/cancel-delivery-item.tsx";
+import { deliveryChanges } from "@khidi/fulfillment/delivery-changes";
+import { DeliveryChangeReview } from "../../../components/delivery-change-review.tsx";
 import { deliveryRefunds } from "@khidi/fulfillment/delivery-finance";
 import { RefundEditor } from "../../../components/refund-editor.tsx";
 import { deliveryReceipt,deliveryDrivers,shipmentSnapshot,unallocatedItems } from "@khidi/fulfillment/shipments";
@@ -26,6 +29,7 @@ export default async function FulfillmentDetail({params}:{params:Promise<{id:str
     {r.requiresReturnToShelf?<p role="status">{t("fulfillment.return_required")}</p>:null}
     {r.status==="HANDED_OVER"?<p>{t("fulfillment.closed_hint")}</p>:null}
     <TableScroll><table><thead><tr>{["product","quantity","picked","returned","lost_quantity","handed_over"].map((k)=><th key={k}>{t(("fulfillment."+k) as TranslationKey)}</th>)}</tr></thead><tbody>{detail.lines.map((l)=><tr key={l.id}><td><Link href={"/products/"+l.skuId}>{l.code}</Link></td><td>{l.quantity}</td><td>{l.picked}</td><td>{l.returned}</td><td>{l.lost}</td><td>{l.handedOver}</td></tr>)}</tbody></table></TableScroll>
+    {["REQUESTED","PICKING"].includes(r.status)&&<CancelDeliveryItem request={id} lines={remaining}/>}
     {!shipment.cancelled && <ShipmentEditor request={id} pickup={shipment.pickup} remaining={remaining} drivers={drivers}
       shipments={shipment.shipments.map(s=>({...s,items:s.items.map(i=>({name:i.product??i.item,quantity:i.quantity}))}))}/>}
     {p.role==="ADMIN" && ["CARD","BANK_INSTALLMENT"].includes(detail.paymentMethod) && <RefundEditor request={id} refunds={await deliveryRefunds(getDb(),id)}/>}
@@ -34,6 +38,7 @@ export default async function FulfillmentDetail({params}:{params:Promise<{id:str
     <TableScroll><table><thead><tr>{["time","status","confirmation","executor","trigger","reason"].map((k)=><th key={k}>{t(("fulfillment."+k) as TranslationKey)}</th>)}</tr></thead><tbody>{detail.history.map((h)=><tr key={h.id}>
       <td>{date(h.createdAt)}</td><td>{t(("fulfillment."+h.toStatus) as TranslationKey)}</td><td>{h.confirmation?t(("fulfillment."+h.confirmation) as TranslationKey):"—"}</td><td>{t(("fulfillment."+h.actorType) as TranslationKey)}<small> · {h.actorId}</small></td><td>{h.triggerApiKeyId??"—"}</td><td>{h.reason??"—"}</td>
     </tr>)}</tbody></table></TableScroll>
+    <DeliveryChangeReview request={id} changes={await deliveryChanges(getDb(),id)}/>
     {receipt&&<section><h2>{t("shipment.mail_receipt")}</h2><p>{date(new Date(receipt.observed))}</p>
       <ul>{(["queued","sent","failed","skipped"] as const).map(key=><li key={key}>{t(("shipment.mail_"+key) as TranslationKey)} · {receipt[key]}</li>)}</ul></section>}
     <h2>{t("fulfillment.units")}</h2><TableScroll><table><thead><tr>{["time","product","step","confirmation","quantity","reason"].map((k)=><th key={k}>{t(("fulfillment."+k) as TranslationKey)}</th>)}</tr></thead><tbody>{detail.confirmations.map((c)=><tr key={c.id}>

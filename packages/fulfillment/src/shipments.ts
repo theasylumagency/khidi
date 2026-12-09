@@ -1,3 +1,5 @@
+import { cancelledItems } from "./item-cancellation.ts";
+import { deliveryChanges } from "./delivery-changes.ts";
 import { deliveryRefunds } from "./delivery-finance.ts";
 import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -9,20 +11,21 @@ import { AppError, createUuidV7, sha256Hex } from "@khidi/shared";
 import { allowedShipmentStates, deliverySummary, type Issue, type ShipmentState } from "./shipment-model.ts";
 
 const id = z.string().max(36).uuid();
-const issue = z.enum(["address","recipient","transport","weather"]).nullable();
+const issue = z.enum(["address","recipient","transport","weather","refused","road","other"]).nullable();
 const version = z.number().int().positive();
 const command = z.discriminatedUnion("op",[
   z.object({op:z.literal("allocate"),request:id,lines:z.array(z.object({item:id,quantity:version}).strict()).min(1).max(100),
     driver:id.nullable()}).strict(),
   z.object({op:z.literal("transition"),request:id,shipment:id,revision:version,
     state:z.enum(["transit","ready","delivered","collected","returning","returned","cancelled"])}).strict(),
-  z.object({op:z.literal("issue"),request:id,shipment:id,revision:version,issue}).strict(),
+  z.object({op:z.literal("issue"),request:id,shipment:id,revision:version,issue,note:z.string().trim().max(400).optional()}).strict(),
   z.object({op:z.literal("assign"),request:id,shipment:id,revision:version,driver:id.nullable()}).strict()
 ]);
 type Row={id:string;status:ShipmentState;issue:Issue|null;revision:number;driver:string|null;updated:string;items:{item:string;product:string|null;quantity:number}[]};
 export async function shipmentSnapshot(db:DbExecutor, request:string, storeId?:string) {
   const result = await db.execute(sql`select f.delivery_method='PICKUP' as pickup, f.status='CANCELLED' as cancelled,
-    (select sum(quantity)::int from reservation_items where reservation_id=f.reservation_id) as total,
+    (select sum(quantity)::int from reservation_items where reservation_id=f.reservation_id) -
+    (select coalesce(sum(quantity),0)::int from delivery_item_cancellations where request_id=f.id) as total,
     coalesce((select jsonb_agg(jsonb_build_object('id',s.id,'status',s.status,'issue',s.issue,'revision',s.revision,
       'driver',s.driver_id,'updated',s.updated_at,'items',(select jsonb_agg(jsonb_build_object(
       'item',i.id,'product',i.store_product_ref,'quantity',l.quantity) order by i.id)
@@ -37,17 +40,17 @@ export async function shipmentSnapshot(db:DbExecutor, request:string, storeId?:s
 
 export async function publicShipmentSnapshot(db:DbExecutor, request:string, storeId:string) {
   const {summary,shipments} = await shipmentSnapshot(db,request,storeId);
-  return {summary,refunds:await deliveryRefunds(db,request),shipments:shipments.map(s=>({id:s.id,revision:s.revision,status:s.status,issue:s.issue,updated:s.updated,
+  return {summary,cancellations:await cancelledItems(db,request),changes:await deliveryChanges(db,request),refunds:await deliveryRefunds(db,request),shipments:shipments.map(s=>({id:s.id,revision:s.revision,status:s.status,issue:s.issue,updated:s.updated,
     items:s.items.map(i=>({product:i.product,quantity:i.quantity}))}))};
 }
 
-export type Remaining = {request:string;ref:string;item:string;code:string;remaining:number;owner:string|null;reason:"initial"|"cancelled"|"returned";store:string;updated:string};
+export type Remaining = {request:string;ref:string;item:string;code:string;remaining:number;unitPrice:number|null;owner:string|null;reason:"initial"|"cancelled"|"returned";store:string;updated:string};
 export async function unallocatedItems(db:DbExecutor,request?:string) {
   const result=await db.execute(sql`select r.request_id as request,r.storefront_order_ref as ref,r.item_id as item,
-    k.internal_sku as code,r.remaining,u.full_name as owner,t.name as store,r.updated_at::text as updated,
+    k.internal_sku as code,r.remaining,i.final_unit_price_minor::int as "unitPrice",u.full_name as owner,t.name as store,r.updated_at::text as updated,
     coalesce((select s.status from delivery_shipment_items si join delivery_shipments s on s.id=si.shipment_id
       where si.item_id=r.item_id and s.status in ('cancelled','returned') order by s.updated_at desc limit 1),'initial') as reason
-    from delivery_remaining_items r join skus k on k.id=r.sku_id join storefronts t on t.id=r.storefront_id
+    from delivery_remaining_items r join reservation_items i on i.id=r.item_id join skus k on k.id=r.sku_id join storefronts t on t.id=r.storefront_id
     left join users u on u.id=r.owner_id where r.remaining>0 ${request ? sql`and r.request_id=${request}` : sql``}
     order by r.updated_at,r.item_id`);
   return result.rows as Remaining[];
@@ -122,7 +125,7 @@ export async function driverAssignments(db:DbExecutor,driver:string) {
     f.storefront_order_ref as ref, jsonb_agg(jsonb_build_object('name',k.internal_sku,'quantity',l.quantity) order by k.internal_sku) as items
     from delivery_shipments s join fulfillment_requests f on f.id=s.request_id join delivery_shipment_items l on l.shipment_id=s.id
     join reservation_items i on i.id=l.item_id join skus k on k.id=i.sku_id
-    where s.driver_id=${driver} and s.status in ('preparing','transit') and f.status <> 'CANCELLED'
+    where s.driver_id=${driver} and (s.status in ('preparing','transit') or (s.status='delivered' and s.updated_at>now()-interval '24 hours')) and f.status <> 'CANCELLED'
     group by s.id,f.id order by s.updated_at,s.id`)).rows as (Omit<Row,"items">&{request:string;ref:string;items:{name:string;quantity:number}[]})[];
 }
 

@@ -1,3 +1,4 @@
+import { requestDeliveryChange } from "@khidi/fulfillment/delivery-changes";
 import { enabledShowcaseStore } from "@khidi/shared";
 import { acceptDeliveryReceipt,verifyDriverContact,publicShipmentSnapshot } from "@khidi/fulfillment/shipments";
 import { pickupPoints, readDeliveryTariff } from "@khidi/fulfillment/delivery-tariff";
@@ -86,6 +87,8 @@ export async function handleStorefrontApi(request:Request,params:{store:string;r
         throw new AppError("FORBIDDEN", "Showcase stores cannot reserve stock.");
       }
       const key=parseInput(z.string().max(36).uuid(),request.headers.get("idempotency-key")),raw=await readJson(request);
+      if(resource==="showcase" && path.length===1 && z.object({action:z.literal("request_change")}).safeParse(raw).success)
+        return apiJson(await requestDeliveryChange(db,principal,raw));
       if(resource==="showcase" && path.length===1 && z.object({action:z.literal("delivery_receipt")}).safeParse(raw).success)
         return apiJson(await acceptDeliveryReceipt(db,credential.storefrontId,raw));
       if(resource==="showcase" && path.length===1 && z.object({action:z.literal("driver_contact")}).safeParse(raw).success)
