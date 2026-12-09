@@ -306,13 +306,16 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         expect((await storefrontShowcase(tx, f.store.key)).products[0]?.availability.available_to_sell).toBe(60);
         // Owner decision 2026-12-09: "temporarily unavailable" shows as out of stock until real stock exists.
         expect([shownAvailability("TEMP_OUT", 3), shownAvailability("TEMP_OUT", null), shownAvailability("TEMP_OUT", 0),
-          shownAvailability("ACTIVE", null), shownAvailability(null, 5)]).toEqual([3, 0, 0, null, 5]);
+          shownAvailability("ACTIVE", null), shownAvailability(null, 5)]).toEqual([0, 0, 0, null, 5]);
         const temporary = new Error("rollback temporarily unavailable");
         await expect(tx.transaction(async tempTx => {
           await tempTx.execute(sql`INSERT INTO catalog_feedback_entries(id,product_id,actor_id,revision,round_no,submitted,response,card)
             VALUES (${createUuidV7()},${review},${f.actor.userId!},2,2,true,${JSON.stringify({ ...response, assortment: "TEMP_OUT" })}::jsonb,'{}')`);
           const reviewed = async () => (await storefrontShowcase(tempTx, f.store.key)).products.find(p => p.id === legacyBaseline.id)?.availability;
-          expect(await reviewed()).toMatchObject({ status: "in_stock" }); // real stock wins
+          // The card wins over the imported balance, for display and for showcase orders.
+          expect(await reviewed()).toEqual({ status: "out_of_stock", available_to_sell: 0 });
+          await expect(reserveShowcaseOrder(tempTx, f.principal, createUuidV7(), { ...input,
+            items: [{ productId: legacyBaseline.id, unitPrice: 10_000_000, quantity: 1 }] })).rejects.toThrow("Stock unavailable");
           await tempTx.execute(sql`RESET ROLE`);
           await tempTx.execute(sql`UPDATE stock_pools SET active=false WHERE id=(SELECT availability_pool_id FROM storefronts WHERE id=${f.store.id})`);
           await tempTx.execute(sql`SET LOCAL ROLE hub_app`);

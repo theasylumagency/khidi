@@ -225,6 +225,7 @@ value should not be shown (7362 blade length, 8014 engine oil).
 
 ### Assortment status in the store (owner, 2026-12-09)
 
-„აღარ შემოვა“ (DISCONTINUED) hides the product. „დროებით არ არის“ (TEMP_OUT) keeps it visible and
-shows it as out of stock until the Hub has real stock for it; real stock always wins, and
-reservations read only the real balance.
+„აღარ შემოვა“ (DISCONTINUED) hides the product. „დროებით არ არის“ (TEMP_OUT) keeps it visible as
+out of stock and blocks showcase orders, whatever the balance says: the current balances are
+artificial, and the reviewer's latest card is the most current information. The stock ledger is not
+changed; the product becomes orderable again when a later review marks it available.

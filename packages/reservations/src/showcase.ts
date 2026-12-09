@@ -81,7 +81,7 @@ export async function reserveShowcaseItems(ctx: DomainTransactionContext, p: Sto
       continue;
     }
     const row = rows.find(r => r.product?.id === item.productId);
-    demand(row?.allocation_id && row.pool_id && row.product && lockedIds.has(row.sku_id) && lockedAllocations.has(row.allocation_id) && (row.available ?? 0) >= item.quantity, "Stock unavailable.");
+    demand(row?.allocation_id && row.pool_id && row.product && lockedIds.has(row.sku_id) && lockedAllocations.has(row.allocation_id) && (row.shown_available ?? 0) >= item.quantity, "Stock unavailable.");
     const basePriceMinor = Math.round((row.product.price.base ?? 0) * 100);
     demand(basePriceMinor > 0 && item.unitPrice >= basePriceMinor, "Price unavailable or below the source floor.");
     const [entry] = await ctx.tx.insert(reservationItems).values({ id: createUuidV7(), reservationId: header!.id,

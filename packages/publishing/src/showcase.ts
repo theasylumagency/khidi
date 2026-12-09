@@ -124,11 +124,13 @@ export function projectShowcaseProduct(b: Baseline, reviewed: ReviewedFields, pr
 }
 
 /**
- * Owner decision 2026-12-09: a reviewer's "temporarily unavailable" is shown as out of stock until real
- * stock exists. Only the shown status changes; reservations still read the real balance.
+ * Owner decision 2026-12-09: the reviewer's latest card is the most current information about the
+ * pilot assortment. "Temporarily unavailable" is out of stock and cannot be ordered from the showcase,
+ * whatever the (imported, artificial) balance says, until a later review marks it available again.
+ * The stock ledger itself is not touched.
  */
 export function shownAvailability(assortment: string | null, available: number | null) {
-  return assortment === "TEMP_OUT" && !((available ?? 0) > 0) ? 0 : available;
+  return assortment === "TEMP_OUT" ? 0 : available;
 }
 /** Stock and order eligibility use the same store, pool, vocabulary and editorial projection. */
 export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externalIds?: string[]) {
@@ -187,7 +189,7 @@ export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externa
       : row.price_kind === "SET" && row.price_currency === "GEL" && (row.price_minor ?? 0) > 0
         ? row.price_minor! / 100 : null;
     const shown = shownAvailability(row.assortment, row.available);
-    return { ...row, product: row.eligible
+    return { ...row, shown_available: shown, product: row.eligible
       ? projectShowcaseProduct(row.baseline, row.approved_fields, terms, shown, basePrice, row.photo_asset_keys, row.photo_previews) : null };
   });
 }
