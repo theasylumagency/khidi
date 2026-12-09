@@ -55,9 +55,20 @@ import sys,shlex
 print(next((v.split("=",1)[1] for v in shlex.split(sys.stdin.read()) if v.startswith("KHIDI_SHOWCASE_STOREFRONT_KEY=")),""))')
 if [[ -n "$store_key" ]]; then export KHIDI_SHOWCASE_STOREFRONT_KEY="$store_key"; fi
 
+# Load hub.env in the parent so Next.js receives values without inheriting a CLI env-file flag.
+hub_node() {
+  node --input-type=commonjs -e '
+    const {spawnSync} = require("node:child_process");
+    process.loadEnvFile("/etc/khidi/hub.env");
+    const result = spawnSync(process.execPath, process.argv.slice(1), {stdio: "inherit", env: process.env});
+    if (result.error) throw result.error;
+    process.exitCode = result.status ?? 1;
+  ' -- "$@"
+}
+
 verify_catalog() (
   cd "$1"
-  NODE_ENV=production node --env-file=/etc/khidi/hub.env --import tsx --input-type=module - "$2" <<'JS'
+  NODE_ENV=production hub_node --import tsx --input-type=module - "$2" <<'JS'
 import assert from "node:assert/strict";
 import { getDb, closeAppPool } from "./packages/db/src/client.ts";
 import { readShowcaseRows, shownAvailability, storefrontHybridShowcase } from "./packages/publishing/src/showcase.ts";
@@ -102,7 +113,7 @@ if [[ "$old" != "$release" || ! -f apps/hub/.next/khidi-release || "$(cat apps/h
     cd "$stage"
     CI=1 corepack pnpm install --frozen-lockfile --prod=false --prefer-offline
     cd apps/hub
-    NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 node --env-file=/etc/khidi/hub.env ./node_modules/next/dist/bin/next build --webpack
+    NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 hub_node ./node_modules/next/dist/bin/next build --webpack
   )
   test -s "$stage/apps/hub/.next/BUILD_ID"
   test -s apps/hub/.next/BUILD_ID
