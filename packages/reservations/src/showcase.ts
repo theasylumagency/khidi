@@ -54,12 +54,13 @@ export async function reserveShowcaseItems(ctx: DomainTransactionContext, p: Sto
   if (input.tariff) {
     const subtotal = input.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
     demand(Number.isSafeInteger(subtotal) && subtotal <= 2147483647, "Invalid order total.");
-    const rule = await ctx.tx.execute(sql`select threshold_minor,fee_minor from delivery_tariffs where revision=${input.tariff.revision}`);
-    const tariff = rule.rows[0] as {threshold_minor:number;fee_minor:number} | undefined;
-    demand(tariff && input.tariff.feeMinor === (input.delivery === "pickup" || subtotal >= tariff.threshold_minor ? 0 : tariff.fee_minor),
+    await ctx.tx.execute(sql`select pg_advisory_xact_lock_shared(hashtext('delivery-tariff'))`);
+    const rule = await ctx.tx.execute(sql`select revision,threshold_minor,fee_minor from delivery_tariffs order by revision desc limit 1`);
+    const tariff = rule.rows[0] as {revision:number;threshold_minor:number;fee_minor:number} | undefined;
+    demand(tariff && tariff.revision === input.tariff.revision && input.tariff.feeMinor === (input.delivery === "pickup" || subtotal >= tariff.threshold_minor ? 0 : tariff.fee_minor),
       "Delivery charge does not match the saved tariff.");
     if(input.delivery === "pickup") {
-      demand(input.tariff.pickupId && (await ctx.tx.execute(sql`select id from pickup_locations where id=${input.tariff.pickupId} and storefront_id=${store.id}`)).rowCount,
+      demand(input.tariff.pickupId && (await ctx.tx.execute(sql`select id from pickup_locations where id=${input.tariff.pickupId} and storefront_id=${store.id} and active for share`)).rowCount,
         "Pickup location does not belong to this store.");
     } else demand(!input.tariff.pickupId,"Unexpected pickup location.");
     await ctx.tx.execute(sql`insert into order_delivery_terms (reservation_id,tariff_revision,subtotal_minor,fee_minor,pickup_id)

@@ -41,13 +41,15 @@ export async function publicShipmentSnapshot(db:DbExecutor, request:string, stor
     items:s.items.map(i=>({product:i.product,quantity:i.quantity}))}))};
 }
 
-export type Remaining = {request:string;ref:string;item:string;code:string;remaining:number;owner:string|null;store:string;updated:string};
+export type Remaining = {request:string;ref:string;item:string;code:string;remaining:number;owner:string|null;reason:"initial"|"cancelled"|"returned";store:string;updated:string};
 export async function unallocatedItems(db:DbExecutor,request?:string) {
   const result=await db.execute(sql`select r.request_id as request,r.storefront_order_ref as ref,r.item_id as item,
-    k.internal_sku as code,r.remaining,u.full_name as owner,t.name as store,r.updated_at::text as updated
+    k.internal_sku as code,r.remaining,u.full_name as owner,t.name as store,r.updated_at::text as updated,
+    coalesce((select s.status from delivery_shipment_items si join delivery_shipments s on s.id=si.shipment_id
+      where si.item_id=r.item_id and s.status in ('cancelled','returned') order by s.updated_at desc limit 1),'initial') as reason
     from delivery_remaining_items r join skus k on k.id=r.sku_id join storefronts t on t.id=r.storefront_id
     left join users u on u.id=r.owner_id where r.remaining>0 ${request ? sql`and r.request_id=${request}` : sql``}
-    order by r.updated_at,r.item_id limit 250`);
+    order by r.updated_at,r.item_id`);
   return result.rows as Remaining[];
 }
 
@@ -90,6 +92,10 @@ export async function shipmentCommand(db:DbExecutor,userId:string,key:string,raw
           if(["transit","ready","collected","delivered"].includes(input.state) &&
             (["CARD","BANK_INSTALLMENT"].includes(String(request.payment_method)) && !["COMMITTED","HANDED_OVER"].includes(String(request.reservation_status)) ||
              ["EXPIRED","RELEASED"].includes(String(request.reservation_status)))) throw new AppError("PRECONDITION_FAILED","Reservation or payment is not confirmed.");
+          if (["transit","collected"].includes(input.state) && request.status !== "HANDED_OVER")
+            throw new AppError("PRECONDITION_FAILED","Warehouse handover required.");
+          if (input.state === "ready" && !["PICKED","HANDED_OVER"].includes(String(request.status)))
+            throw new AppError("PRECONDITION_FAILED","Warehouse preparation required.");
           if(!allowedShipmentStates(state,pickup).includes(input.state) || (driver && !((state==="preparing" && input.state==="transit" || state==="transit" && ["delivered","returning"].includes(input.state)))))
             throw new AppError("PRECONDITION_FAILED","Invalid shipment transition.");
           fields=sql`status=${input.state},issue=null`;
@@ -150,4 +156,29 @@ export async function verifyDriverContact(db:DbExecutor,store:string,raw:unknown
       and s.status in ('preparing','transit') and f.status<>'CANCELLED' and f.storefront_id=${store}`);
   if(!result.rowCount) throw new AppError("NOT_FOUND","Expired contact grant.");
   return result.rows[0];
+}
+
+const receiptCount = z.number().int().min(0).max(2147483647);
+const receiptInput = z.object({
+  action:z.literal("delivery_receipt"), request:id, observed:z.string().datetime(),
+  queued:receiptCount, sent:receiptCount, failed:receiptCount, skipped:receiptCount
+}).strict();
+
+export async function acceptDeliveryReceipt(db:DbExecutor,storeId:string,raw:unknown) {
+  const r=parseInput(receiptInput,raw);
+  const result=await db.execute(sql`insert into delivery_notification_receipts(request_id,observed_at,queued,sent,failed,skipped)
+    select id,least(${r.observed}::timestamptz,statement_timestamp()),${r.queued},${r.sent},${r.failed},${r.skipped}
+    from fulfillment_requests where id=${r.request} and storefront_id=${storeId}
+    on conflict(request_id) do update set observed_at=excluded.observed_at,queued=excluded.queued,
+      sent=excluded.sent,failed=excluded.failed,skipped=excluded.skipped
+    where delivery_notification_receipts.observed_at<=excluded.observed_at returning request_id`);
+  if(!result.rowCount && !(await db.execute(sql`select 1 from fulfillment_requests where id=${r.request} and storefront_id=${storeId}`)).rowCount)
+    throw new AppError("NOT_FOUND","Order not found.");
+  return {received:true};
+}
+
+export async function deliveryReceipt(db:DbExecutor,request:string) {
+  const result=await db.execute(sql`select observed_at as observed,queued,sent,failed,skipped
+    from delivery_notification_receipts where request_id=${request}`);
+  return result.rows[0] as {observed:string;queued:number;sent:number;failed:number;skipped:number}|undefined;
 }

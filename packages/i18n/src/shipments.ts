@@ -1,4 +1,13 @@
 export const SHIPMENT_LABELS = {
+  "shipment.mail_receipt":"მაღაზიის წერილები",
+  "shipment.mail_queued":"გაგზავნას ელოდება",
+  "shipment.mail_sent":"გაგზავნილია",
+  "shipment.mail_failed":"გაგზავნა ვერ მოხერხდა",
+  "shipment.mail_skipped":"გამოტოვებულია",
+  "shipment.queue_initial":"პირველ განაწილებას ელოდება",
+  "shipment.queue_cancelled":"გზავნილი გაუქმდა",
+  "shipment.queue_returned":"საწყობში დაბრუნდა",
+  "shipment.unassigned_staff":"პასუხისმგებელი დასანიშნია",
   "shipment.refunds":"თანხის დაბრუნება",
   "shipment.amount":"დასაბრუნებელი თანხა (₾)",
   "shipment.reason":"მიზეზი (შიდა)",

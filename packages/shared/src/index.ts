@@ -210,3 +210,10 @@ export const localeSchema = z.enum(LOCALES);
 export const relationshipModeSchema = z.enum(RELATIONSHIP_MODES);
 export const positiveTetriSchema = z.number().int().positive();
 export const idempotencyKeySchema = z.string().min(8).max(128);
+
+/** Additional paired storefronts may opt in to order handling with their own assortment and prices. */
+export function enabledShowcaseStore(key:string | undefined):boolean {
+  if(!key) return false;
+  const extra=(process.env.KHIDI_ADDITIONAL_ORDER_STOREFRONTS ?? "").split(",").map(value=>value.trim()).filter(Boolean);
+  return key===process.env.KHIDI_SHOWCASE_STOREFRONT_KEY || extra.includes(key);
+}

@@ -162,6 +162,12 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         expect(await storefrontCatalogV1(tx, f.store.id)).toEqual(catalog);
         // Exercise irreversible handover and mixed checkout in a savepoint; keep the legacy regression below.
         vi.stubEnv("KHIDI_SHOWCASE_STOREFRONT_KEY", f.store.key);
+        const additional=f.stores[1]!;
+        await expect(storefrontHybridShowcase(tx,additional.key)).rejects.toMatchObject({code:"NOT_FOUND"});
+        vi.stubEnv("KHIDI_ADDITIONAL_ORDER_STOREFRONTS",additional.key);
+        const ownCatalog=await storefrontHybridShowcase(tx,additional.key);
+        expect(ownCatalog.products.map(p=>p.id)).not.toContain(nativeId);
+        vi.stubEnv("KHIDI_ADDITIONAL_ORDER_STOREFRONTS","");
         const rollbackHybrid = new Error("rollback hybrid fixture");
         await expect(tx.transaction(async hybridTx=>{
           const nativePlan={action:"activate_canonical" as const,productId:nativeId,gallery:["canonical/"+nativeDigest+".webp"]};

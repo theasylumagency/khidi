@@ -1,4 +1,5 @@
-import { verifyDriverContact,publicShipmentSnapshot } from "@khidi/fulfillment/shipments";
+import { enabledShowcaseStore } from "@khidi/shared";
+import { acceptDeliveryReceipt,verifyDriverContact,publicShipmentSnapshot } from "@khidi/fulfillment/shipments";
 import { pickupPoints, readDeliveryTariff } from "@khidi/fulfillment/delivery-tariff";
 import { NextResponse } from "next/server";
 import { type DbExecutor, getDb } from "@khidi/db";
@@ -81,13 +82,15 @@ export async function handleStorefrontApi(request:Request,params:{store:string;r
         return apiJson(id ? items[0] : {...data,items});
       }
     } else if(request.method==="POST") {
-      if (credential.storefrontKey === process.env.KHIDI_SHOWCASE_STOREFRONT_KEY && resource === "reservations" && path.length === 1) {
+      if (enabledShowcaseStore(credential.storefrontKey) && resource === "reservations" && path.length === 1) {
         throw new AppError("FORBIDDEN", "Showcase stores cannot reserve stock.");
       }
       const key=parseInput(z.string().max(36).uuid(),request.headers.get("idempotency-key")),raw=await readJson(request);
+      if(resource==="showcase" && path.length===1 && z.object({action:z.literal("delivery_receipt")}).safeParse(raw).success)
+        return apiJson(await acceptDeliveryReceipt(db,credential.storefrontId,raw));
       if(resource==="showcase" && path.length===1 && z.object({action:z.literal("driver_contact")}).safeParse(raw).success)
         return apiJson(await verifyDriverContact(db,credential.storefrontId,raw));
-      if (resource === "showcase" && path.length === 1 && credential.storefrontKey === process.env.KHIDI_SHOWCASE_STOREFRONT_KEY) {
+      if (resource === "showcase" && path.length === 1 && enabledShowcaseStore(credential.storefrontKey)) {
         const command = parseInput(z.object({action: z.enum(["reserve", "card_paid", "status", "cancel", "expire_due", "activate_canonical", "bank_commit", "bank_release", "bank_status"])}).passthrough(), raw);
         if (command.action === "activate_canonical") {
           const result = await activateCanonical(db,principal,key,parseInput(canonicalActivationSchema,raw));

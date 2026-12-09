@@ -3,7 +3,7 @@ import type { DbExecutor } from "@khidi/db";
 import type { CatalogMetadata } from "@khidi/products/catalog-v1";
 import { executeIdempotent, withDomainTransaction } from "@khidi/domain";
 import { acquireDomainLocks, IDENTITY_CATALOG_LOCK } from "@khidi/domain/locking";
-import { AppError } from "@khidi/shared";
+import { AppError,enabledShowcaseStore } from "@khidi/shared";
 import { z } from "zod";
 import { canonicalExternalId, eligibleCanonicalProducts } from "./canonical-eligibility.ts";
 import { canonicalPhotoPlan } from "./canonical-photo.ts";
@@ -41,7 +41,7 @@ export async function activateCanonical(db:DbExecutor,p:Principal,key:string,inp
       await acquireDomainLocks(ctx.tx,{sharedAdvisoryKeys:[IDENTITY_CATALOG_LOCK]});
       const [store]=(await ctx.tx.execute<{key:string}>(sql`SELECT key FROM storefronts
         WHERE id=${p.storefrontId} AND active`)).rows;
-      if (!store || store.key!==process.env.KHIDI_SHOWCASE_STOREFRONT_KEY) throw new AppError("NOT_FOUND","Showcase unavailable.");
+      if (!store || !enabledShowcaseStore(store.key)) throw new AppError("NOT_FOUND","Showcase unavailable.");
       const [target]=(await ctx.tx.execute<{sku_id:string;legacy_slug:string|null}>(sql`
         SELECT s.id AS sku_id,v.baseline->>'slug' AS legacy_slug FROM skus s
         LEFT JOIN catalog_v1_items v ON v.sku_id=s.id

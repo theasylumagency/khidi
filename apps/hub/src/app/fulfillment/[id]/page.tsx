@@ -1,6 +1,6 @@
 import { deliveryRefunds } from "@khidi/fulfillment/delivery-finance";
 import { RefundEditor } from "../../../components/refund-editor.tsx";
-import { deliveryDrivers,shipmentSnapshot,unallocatedItems } from "@khidi/fulfillment/shipments";
+import { deliveryReceipt,deliveryDrivers,shipmentSnapshot,unallocatedItems } from "@khidi/fulfillment/shipments";
 import { ShipmentEditor } from "../../../components/shipment-editor.tsx";
 import { TableScroll } from "../../../components/table-scroll.tsx";
 import Link from "next/link";
@@ -18,7 +18,7 @@ export default async function FulfillmentDetail({params}:{params:Promise<{id:str
   const p=await requirePageAuth({allowedRoles:["ADMIN","ORDER_MANAGER"]}),{id}=await params;
   const detail=await getFulfillmentOfficeDetail(getDb(),{type:"USER",userId:p.userId},id).catch((e)=>{if(e instanceof AppError&&["NOT_FOUND","VALIDATION_ERROR"].includes(e.code))notFound();throw e;});
   const r=detail.request;
-  const [shipment,remaining,drivers]=await Promise.all([shipmentSnapshot(getDb(),id),unallocatedItems(getDb(),id),deliveryDrivers(getDb())]);
+  const [shipment,remaining,drivers,receipt]=await Promise.all([shipmentSnapshot(getDb(),id),unallocatedItems(getDb(),id),deliveryDrivers(getDb()),deliveryReceipt(getDb(),id)]);
   return <section className="inventory-workspace"><Link href="/fulfillment">{t("fulfillment.title")}</Link><h1>{r.storefrontOrderRef}</h1>
     <p>{detail.storeName} · {t(("fulfillment."+r.status) as TranslationKey)} · {t(detail.cardPaid?"fulfillment.card_paid":("fulfillment."+detail.paymentMethod) as TranslationKey)}</p>
     <p>{t("fulfillment.ship_by")}: {r.shipBy} · {t(("fulfillment."+r.deliveryMethod) as TranslationKey)}</p>
@@ -34,6 +34,8 @@ export default async function FulfillmentDetail({params}:{params:Promise<{id:str
     <TableScroll><table><thead><tr>{["time","status","confirmation","executor","trigger","reason"].map((k)=><th key={k}>{t(("fulfillment."+k) as TranslationKey)}</th>)}</tr></thead><tbody>{detail.history.map((h)=><tr key={h.id}>
       <td>{date(h.createdAt)}</td><td>{t(("fulfillment."+h.toStatus) as TranslationKey)}</td><td>{h.confirmation?t(("fulfillment."+h.confirmation) as TranslationKey):"—"}</td><td>{t(("fulfillment."+h.actorType) as TranslationKey)}<small> · {h.actorId}</small></td><td>{h.triggerApiKeyId??"—"}</td><td>{h.reason??"—"}</td>
     </tr>)}</tbody></table></TableScroll>
+    {receipt&&<section><h2>{t("shipment.mail_receipt")}</h2><p>{date(new Date(receipt.observed))}</p>
+      <ul>{(["queued","sent","failed","skipped"] as const).map(key=><li key={key}>{t(("shipment.mail_"+key) as TranslationKey)} · {receipt[key]}</li>)}</ul></section>}
     <h2>{t("fulfillment.units")}</h2><TableScroll><table><thead><tr>{["time","product","step","confirmation","quantity","reason"].map((k)=><th key={k}>{t(("fulfillment."+k) as TranslationKey)}</th>)}</tr></thead><tbody>{detail.confirmations.map((c)=><tr key={c.id}>
       <td>{date(c.createdAt)}</td><td>{detail.lines.find((l)=>l.skuId===c.skuId)?.code}</td><td>{t(("fulfillment."+c.action) as TranslationKey)}</td><td>{t(("fulfillment."+c.method) as TranslationKey)}</td><td>{c.quantity}</td><td>{c.reason??"—"}</td>
     </tr>)}</tbody></table></TableScroll>

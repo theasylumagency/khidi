@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import type { DbExecutor } from "@khidi/db";
 import { findConfidentialPhrase, getCanonicalConfidentialTerms, isPublicCanonicalText } from "@khidi/products";
 import type { CatalogMetadata, LegacyCatalogProduct, ReviewedFields } from "@khidi/products/catalog-v1";
-import { AppError } from "@khidi/shared";
+import { AppError,enabledShowcaseStore } from "@khidi/shared";
 import { getMediaStorage } from "@khidi/media";
 import { readCanonicalCatalog } from "./catalog-v1.ts";
 import { readCanonicalActivations } from "./canonical-activation.ts";
@@ -125,7 +125,7 @@ export function projectShowcaseProduct(b: Baseline, reviewed: ReviewedFields, pr
 
 /** Stock and order eligibility use the same store, pool, vocabulary and editorial projection. */
 export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externalIds?: string[]) {
-  if (!storeKey || storeKey !== process.env.KHIDI_SHOWCASE_STOREFRONT_KEY) throw new AppError("NOT_FOUND", "Showcase unavailable.");
+  if (!enabledShowcaseStore(storeKey)) throw new AppError("NOT_FOUND", "Showcase unavailable.");
   const rows = await tx.execute<{ baseline: Baseline; approved_fields: ReviewedFields; eligible: boolean;
     sku_id: string; allocation_id: string | null; pool_id: string | null; available: number | null; changed_at: string;
     price_id: string | null; price_kind: "SET" | "WITHDRAWN" | null; price_minor: number | null;
@@ -139,6 +139,9 @@ export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externa
       COALESCE(review_photos.previews, '{}'::jsonb) AS photo_previews,
       s.lifecycle_state <> 'ARCHIVED' AND v.baseline->'visible' = 'true'::jsonb
       AND (f.response->>'assortment') IS DISTINCT FROM 'DISCONTINUED'
+      AND (${storeKey === process.env.KHIDI_SHOWCASE_STOREFRONT_KEY} OR EXISTS (
+        SELECT 1 FROM storefront_listings listing WHERE listing.storefront_id=st.id AND listing.sku_id=s.id AND listing.enabled
+      ))
       AND NOT EXISTS (SELECT 1 FROM storefront_canonical_activations ca
         WHERE ca.storefront_id=st.id AND ca.sku_id=s.id) AS eligible
     FROM catalog_v1_editorial v JOIN skus s ON s.id = v.sku_id
@@ -176,7 +179,7 @@ export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externa
   return rows.rows.map(row => {
     // Only a never-priced pilot item may inherit the imported historical amount.
     // A withdrawal is an explicit decision and must never revive that amount.
-    const basePrice = row.price_id === null ? row.baseline.price.base
+    const basePrice = row.price_id === null ? (storeKey === process.env.KHIDI_SHOWCASE_STOREFRONT_KEY ? row.baseline.price.base : null)
       : row.price_kind === "SET" && row.price_currency === "GEL" && (row.price_minor ?? 0) > 0
         ? row.price_minor! / 100 : null;
     return { ...row, product: row.eligible
@@ -185,7 +188,7 @@ export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externa
 }
 
 async function readShowcaseCatalog(db: DbExecutor, authenticatedStoreKey: string, filterLinks = true) {
-  if (!authenticatedStoreKey || process.env.KHIDI_SHOWCASE_STOREFRONT_KEY !== authenticatedStoreKey) {
+  if (!enabledShowcaseStore(authenticatedStoreKey)) {
     throw new AppError("NOT_FOUND", "Showcase unavailable.");
   }
   return db.transaction(async tx => {
@@ -233,7 +236,7 @@ export async function readShowcasePhoto(db: DbExecutor, storeKey: string, extern
 
 /** One scoped snapshot, with an irreversible per-SKU choice of data source. */
 export async function storefrontHybridShowcase(db:DbExecutor,storeKey:string) {
-  if (!storeKey || storeKey!==process.env.KHIDI_SHOWCASE_STOREFRONT_KEY) throw new AppError("NOT_FOUND","Showcase unavailable.");
+  if (!enabledShowcaseStore(storeKey)) throw new AppError("NOT_FOUND","Showcase unavailable.");
   return db.transaction(async tx=>{
     const [store]=(await tx.execute<{id:string}>(sql`SELECT id FROM storefronts WHERE key=${storeKey} AND active`)).rows;
     if(!store) throw new AppError("NOT_FOUND","Showcase unavailable.");

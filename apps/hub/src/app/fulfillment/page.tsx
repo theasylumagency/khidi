@@ -27,8 +27,8 @@ export default async function FulfillmentPage({searchParams}:{searchParams:Promi
     <TableScroll><table><thead><tr>{["order","store","status","payment","ship_by","confirmation"].map((k)=><th key={k}>{t(("fulfillment."+k) as TranslationKey)}</th>)}</tr></thead><tbody>{rows.map((r)=><tr key={r.id}>
       <td><Link href={"/fulfillment/"+r.id}>{r.orderRef}</Link></td><td>{r.store}</td><td>{t(("fulfillment."+r.status) as TranslationKey)}{r.requiresReturnToShelf?<p>{t("fulfillment.return_required")}</p>:null}</td><td>{t(r.cardPaid?"fulfillment.card_paid":("fulfillment."+r.paymentMethod) as TranslationKey)}</td><td>{r.shipBy}</td><td>{r.confirmation?t(("fulfillment."+r.confirmation) as TranslationKey):"—"}</td>
     </tr>)}</tbody></table></TableScroll>{!rows.length?<p className="hub-empty">{t("fulfillment.empty")}</p>:null}
-    <details><summary>{t("shipment.unallocated")} ({remaining.length})</summary><ul>{remaining.map(line=><li key={line.item}>
-      <Link href={"/fulfillment/"+line.request}>{line.ref}</Link> · {line.store} · {line.code} × {line.remaining} · {line.owner??t("shipment.received")}
+    <details><summary>{t("shipment.unallocated")} ({remaining.reduce((total,line)=>total+line.remaining,0)})</summary><ul>{remaining.map(line=><li key={line.item}>
+      <Link href={"/fulfillment/"+line.request}>{line.ref}</Link> · {line.store} · {line.code} × {line.remaining} · {t(("shipment.queue_"+line.reason) as TranslationKey)} · {date(new Date(line.updated))} · {line.owner??t("shipment.unassigned_staff")}
     </li>)}</ul></details>
     <h2>{t("fulfillment.reservation_expiry")}</h2><p>{t("fulfillment.expiry_hint")}</p>
     <TableScroll><table><thead><tr>{["order","store","payment","expires"].map((k)=><th key={k}>{t(("fulfillment."+k) as TranslationKey)}</th>)}</tr></thead><tbody>{view.expiry.map((r)=><tr key={r.id}><td>{r.orderRef}</td><td>{r.store}</td><td>{t(("fulfillment."+r.paymentMethod) as TranslationKey)}</td><td>{date(r.expiresAt)}</td></tr>)}</tbody></table></TableScroll>
