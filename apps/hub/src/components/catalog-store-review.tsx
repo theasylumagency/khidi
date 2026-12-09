@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { FeedbackResponse, PilotRow } from "@khidi/catalog-review";
-import { answerLine, assortmentStatuses, fieldKeys, fieldProblem, mainPhotoProblem, relationKinds, sameValues, shortLine, splitFact, startReview, storeSections,
+import { answerLine, syncAnswerLine, withAnswer, assortmentStatuses, fieldKeys, fieldProblem, mainPhotoProblem, relationKinds, sameValues, shortLine, splitFact, startReview, storeSections,
   type Assessments, type FieldKey, type MainPhotoNote, type PhotoKind, type StoreLayout } from "@khidi/catalog-review/fields";
 import { t, type TranslationKey } from "@khidi/i18n";
 import { useLightbox } from "./photo-lightbox.tsx";
@@ -163,11 +163,6 @@ export function CatalogStoreReview({ row, photos, peers, next, old, studio }: {
   const setValues = (field: FieldKey, value: string[]) =>
     setField(field, { ...fields[field], value, verdict: sameValues(row.original[field], value) ? "" : "EDIT" });
   const values = Object.fromEntries(fieldKeys.map(k => [k, fields[k].value])) as Record<FieldKey, string[]>;
-  // ADR-022: a known answer with a target becomes one line; a line with the same label is replaced.
-  const withAnswer = (list: string[], target: { field: "facts" | "kit"; label?: string | undefined }, text: string) => {
-    const line = answerLine(target, text), at = target.label ? list.findIndex(v => splitFact(v)[0] === target.label) : -1;
-    return list.includes(line) ? list : at >= 0 ? list.map((v, n) => n === at ? line : v) : [...list, line];
-  };
   // Every condition that blocks finishing, named by field or question, so the reviewer can go straight to it.
   // The rules match the server's submit validation; only the guidance is richer.
   const problems: Problem[] = [];
@@ -187,20 +182,6 @@ export function CatalogStoreReview({ row, photos, peers, next, old, studio }: {
   const mainNote = response.mainPhoto?.photoId === mainId ? response.mainPhoto : undefined;
   if (!retired && mainPhotoProblem(mainKind, mainId, mainNote)) problems.push({ field: "photos", key: "store.mainConfirm" });
   const openFields = new Set(problems.map(p => p.field)), openQuestions = new Set(problems.map(p => p.question));
-  // Known answers that could still go into their field; finishing reminds the reviewer once, it never blocks.
-  const pending = retired ? [] : row.card.questions.flatMap((q, i) => {
-    const a = response.answers[i];
-    return q.target && a?.state === "KNOWN" && a.text.trim() && !values[q.target.field].includes(answerLine(q.target, a.text))
-      ? [{ question: i, target: q.target, text: a.text, line: answerLine(q.target, a.text) }] : [];
-  });
-  const [reminded, setReminded] = useState(false);
-  const addPending = () => {
-    const next = { facts: values.facts, kit: values.kit };
-    for (const p of pending) next[p.target.field] = withAnswer(next[p.target.field], p.target, p.text);
-    update({ fields: { ...fields,
-      facts: { ...fields.facts, value: next.facts, verdict: sameValues(row.original.facts, next.facts) ? "" : "EDIT" },
-      kit: { ...fields.kit, value: next.kit, verdict: sameValues(row.original.kit, next.kit) ? "" : "EDIT" } } });
-  };
   const problemText = (p: Problem) => (p.assortment ? t("store.assortment") : p.field ? t(`pilot.target.${p.field}`) : t("store.question") + " " + (p.question! + 1)) + ": " + t(p.key);
   function go(p: Problem) {
     setBuyer(false);
@@ -233,11 +214,6 @@ export function CatalogStoreReview({ row, photos, peers, next, old, studio }: {
       return;
     }
     if (submit && problems.length) { setMessage(undefined); go(problems[0]!); return; }
-    if (submit && pending.length && !reminded) {
-      setReminded(true); setMessage("store.answersPendingAgain");
-      document.querySelector("[data-pending-answers]")?.scrollIntoView({ block: "center", behavior: "smooth" });
-      return;
-    }
     const mismatch = submit && !retired ? fieldKeys.find(k => fieldProblem(k, fields[k], row.original[k], true)) : undefined;
     if (mismatch) { setMessage("fields.required"); go({ field: mismatch, key: "fields.required" }); return; }
     saving.current = true; setBusy(true); setEditing(null);
@@ -322,10 +298,6 @@ export function CatalogStoreReview({ row, photos, peers, next, old, studio }: {
       {!buyer && <aside className="store-rail">
         <section><h2>{t("store.status")}</h2><ul className="store-checklist">{fieldKeys.map(k => <li key={k} data-open={openFields.has(k) || undefined}><span>{t(`pilot.target.${k}`)}</span>
           <span className="store-dots"><i data-v={fields[k].verdict || "none"}/>{fields[k].unknown && <i data-v="UNKNOWN"/>}</span></li>)}</ul>
-          {pending.length > 0 && <div className="store-todo store-pending" data-pending-answers>
-            <p><strong>{t("store.answersPending")} {pending.length}</strong> <small>{t("store.answersPendingHelp")}</small></p>
-            <ul>{pending.map(p => <li key={p.question}>{t(p.target.field === "kit" ? "pilot.target.kit" : "pilot.target.facts")}: {p.line}</li>)}</ul>
-            <button type="button" className="store-answer-add" disabled={busy} onClick={addPending}>{t("store.answersPendingAdd")}</button></div>}
           {problems.length > 0 && <div className="store-todo"><p><strong>{t("store.left")} {problems.length}</strong> <small>{t("store.leftHelp")}</small></p>
             <ol>{problems.map((p, i) => <li key={i}><button type="button" onClick={() => go(p)}>{problemText(p)}</button></li>)}</ol></div>}
           <p role="status" aria-live="polite">{message ? t(message) : problems.length ? "" : t("store.ready")}</p>
@@ -338,7 +310,15 @@ export function CatalogStoreReview({ row, photos, peers, next, old, studio }: {
           {tab === "old" ? <div className="store-old">{[["pilot.target.name", old.name], ["review.field.SHORT", old.short], ["review.field.FULL", old.full]]
             .map(([k, v]) => <div key={k}><h3>{t(k as TranslationKey)}</h3><p>{v || "—"}</p></div>)}</div>
             : row.card.questions.map((q, i) => { const a = response.answers[i]!;
-              const set = (patch: Partial<typeof a>) => update({ answers: response.answers.map((x, n) => n === i ? { ...x, ...patch } : x) });
+              // ADR-022 (amended): a known answer with a target keeps its line in the field while it is typed.
+              const set = (patch: Partial<typeof a>) => {
+                const next = { ...a, ...patch }, answers = response.answers.map((x, n) => n === i ? next : x);
+                const before = a.state === "KNOWN" ? a.text : "", after = next.state === "KNOWN" ? next.text : "";
+                if (!q.target || retired || before === after) { update({ answers }); return; }
+                const value = syncAnswerLine(values[q.target.field], q.target, before, after);
+                update({ answers, fields: { ...fields, [q.target.field]: { ...fields[q.target.field], value,
+                  verdict: sameValues(row.original[q.target.field], value) ? "" : "EDIT" } } });
+              };
               return <div key={i} className="store-question" data-question={i} data-open={openQuestions.has(i) || undefined}><small>{t("store.question")} {i + 1} · {q.field}</small><p>{q.prompt}</p>
                 <div className="store-strip">{(["KNOWN", "UNKNOWN"] as const).map(s => <button key={s} type="button" aria-pressed={a.state === s} data-verdict={s === "KNOWN" ? "OK" : "UNKNOWN"}
                   onClick={() => set(a.state === s ? { state: "" } : s === "UNKNOWN" ? { state: s, source: "" } : { state: s })}>{t(s === "KNOWN" ? "pilot.known" : "pilot.unknown")}</button>)}</div>

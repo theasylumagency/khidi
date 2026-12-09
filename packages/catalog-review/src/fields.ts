@@ -73,6 +73,24 @@ export function originals(card: CardDefinition, photos: string[], available: str
   return { name:[card.name], description:[card.description], facts:card.facts, kit:card.kit,
     links:card.links.map(link => link.kind+":"+link.wp), photos: proposed?.length ? proposed : photos };
 }
+type AnswerTarget = { field: "facts" | "kit"; label?: string | undefined };
+/** ADR-022: put an answer's line into a field; a line with the same label is replaced. */
+export function withAnswer(list: string[], target: AnswerTarget, text: string) {
+  const line = answerLine(target, text), at = target.label ? list.findIndex(v => splitFact(v)[0] === target.label) : -1;
+  return list.includes(line) ? list : at >= 0 ? list.map((v, n) => n === at ? line : v) : [...list, line];
+}
+/**
+ * ADR-022 (amended 2026-12-09): keep the field in step with a known answer as it is typed. The
+ * answer's own line follows the text and disappears when the answer is cleared; a line the reviewer
+ * deleted is not brought back by further typing (the button can still add it).
+ */
+export function syncAnswerLine(list: string[], target: AnswerTarget, before: string, after: string) {
+  const old = before.trim() ? answerLine(target, before) : null, next = after.trim() ? answerLine(target, after) : null;
+  const at = old ? list.indexOf(old) : -1;
+  if (at >= 0) return next ? (list.includes(next) && list[at] !== next ? list.filter((_, n) => n !== at) : list.map((v, n) => n === at ? next : v))
+    : list.filter((_, n) => n !== at);
+  return !before.trim() && next ? withAnswer(list, target, after) : list;
+}
 /** ADR-022: the line a known answer adds to its target field. */
 export function answerLine(target: { field: "facts" | "kit"; label?: string | undefined }, answer: string) {
   const text = answer.trim().replace(/\s+/gu, " ");

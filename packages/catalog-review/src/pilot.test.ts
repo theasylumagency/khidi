@@ -7,7 +7,7 @@ import { createUuidV7 as uuid } from "@khidi/shared";
 import { getReviewProduct, listReviewProducts, recordReviewDecision, createReviewText } from "./index.ts";
 import { listPilot, savePilot, type FeedbackResponse } from "./pilot.ts";
 import { pilotBaseline } from "./access.ts";
-import { answerLine, cardDefinition, fieldKeys, originals, startReview, changes, fieldProblem, mainPhotoProblem, photoKind, shortLine, storeLayout } from "./fields.ts";
+import { answerLine, syncAnswerLine, cardDefinition, fieldKeys, originals, startReview, changes, fieldProblem, mainPhotoProblem, photoKind, shortLine, storeLayout } from "./fields.ts";
 import { saveRound,roundAction,roundDetails,roundFinished } from "./rounds.ts";
 import { lockPilotPhotoWork } from "./access.ts";
 
@@ -276,4 +276,18 @@ it("counts a reordering separately from insertions and rejects reverted edits",(
   expect(mainPhotoProblem("AI_EDIT",id,undefined)).toBe(true);
   expect(mainPhotoProblem("AI_EDIT",id,{photoId:id,checked:true,reason:""})).toBe(false);
   expect(mainPhotoProblem("ILLUSTRATION",id,{photoId:id,checked:true,reason:" "})).toBe(true);
+});
+
+it("keeps a known answer's line in its field while it is typed (ADR-022 amendment)", () => {
+  const oil = { field: "facts" as const, label: "ზეთი" }, base = ["ბრენდი: AGRI", "წონა: 85 კგ"];
+  const one = syncAnswerLine(base, oil, "", "10W");
+  expect(one).toEqual([...base, "ზეთი: 10W"]);
+  const two = syncAnswerLine(one, oil, "10W", "10W-40, 1 ლ");
+  expect(two).toEqual([...base, "ზეთი: 10W-40, 1 ლ"]);
+  expect(syncAnswerLine(two, oil, "10W-40, 1 ლ", "")).toEqual(base);
+  // A line the reviewer deleted is not brought back by further typing.
+  expect(syncAnswerLine(base, oil, "10W-40", "10W-40, 1 ლ")).toEqual(base);
+  // A first answer replaces the line with the same label.
+  expect(syncAnswerLine(base, { field: "facts", label: "წონა" }, "", "90 კგ")).toEqual(["ბრენდი: AGRI", "წონა: 90 კგ"]);
+  expect(syncAnswerLine(["ფრეზი — 32 ცალი"], { field: "kit" }, "", "შლანგი")).toEqual(["ფრეზი — 32 ცალი", "შლანგი"]);
 });

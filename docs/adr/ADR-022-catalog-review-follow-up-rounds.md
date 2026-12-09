@@ -63,3 +63,13 @@ rewritten migrations.
 - The editorial view and showcase use the latest submission.
 - A card's `photos` list pre-selects existing photos; a question target adds the answer to facts
   or kit in one click.
+
+## Amendment — answers enter their field as they are typed (owner, 2026-12-09)
+
+Rounds 3 and 4 showed that the reviewer treats a written answer as information given: in round 4
+only 7 of 65 known answers with a target were added with the button, and a reminder before finishing
+did not change that. Point 6 changes: when a question names a target, the known answer's line
+appears in that field immediately and follows the answer while it is typed; clearing the answer or
+switching it to "unknown" removes the line. The reviewer can delete the line when the value should
+not be shown; further typing does not bring it back, and the button can add it again. The line is
+visible in the field before finishing, so nothing reaches the store unseen.

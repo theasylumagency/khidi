@@ -3,12 +3,14 @@ import { bundleComponents, fulfillmentRequests, imagePublications, outboxEvents,
 import { AppError } from "@khidi/shared";
 import { storefrontProduct } from "./storefront-api.ts";
 type Event=typeof outboxEvents.$inferSelect;
-export const catalogEventTypes=["PRODUCT_APPROVED","PRODUCT_UPDATED","PRODUCT_ARCHIVED","LISTING_CHANGED","PRICE_CHANGED","STOCK_CHANGED","ONLINE_AVAILABILITY_SET","IMAGE_UPDATED","IMAGE_PUBLICATION_CHANGED","EVIDENCE_UPDATED","CATALOG_FEEDBACK_SUBMITTED"];
+export const catalogEventTypes=["PRODUCT_APPROVED","PRODUCT_UPDATED","PRODUCT_ARCHIVED","LISTING_CHANGED","PRICE_CHANGED","STOCK_CHANGED","ONLINE_AVAILABILITY_SET","IMAGE_UPDATED","IMAGE_PUBLICATION_CHANGED","EVIDENCE_UPDATED","CATALOG_FEEDBACK_SUBMITTED","CATALOG_FEEDBACK_TRANSFERRED"];
+/** Review events name a feedback entry, not a SKU; ADR-025 transfers amend an entry like a submission. */
+export const feedbackEventTypes=["CATALOG_FEEDBACK_SUBMITTED","CATALOG_FEEDBACK_TRANSFERRED"];
 
 /** Internal payload is used only to locate records, never forwarded to a consumer. */
 export async function eventProductIds(db:DbExecutor,event:Event) {
   let ids:string[]=[];
-  if(event.eventType==="CATALOG_FEEDBACK_SUBMITTED") {
+  if(feedbackEventTypes.includes(event.eventType)) {
     const mapped=await db.execute<{sku_id:string}>(sql`SELECT sku_id FROM catalog_v1_editorial WHERE submission_id=${event.aggregateId}`);
     ids=mapped.rows.map(row=>row.sku_id);
   } else if(["sku","product"].includes(event.aggregateType))ids=[event.aggregateId];
@@ -53,7 +55,7 @@ export async function projectWebhook(db:DbExecutor,event:Event,storefrontId:stri
   } else if(catalogEventTypes.includes(event.eventType)) {
     const ids=await eventProductIds(db,event);
     if(await pilotCatalogEventTarget(db,event,ids)===storefrontId) data={refresh:true};
-    else if(ids.length && event.eventType!=="CATALOG_FEEDBACK_SUBMITTED") {
+    else if(ids.length && !feedbackEventTypes.includes(event.eventType)) {
       const own=await db.select({id:storefrontListings.skuId}).from(storefrontListings).where(and(eq(storefrontListings.storefrontId,storefrontId),inArray(storefrontListings.skuId,ids)));
       const products=[];
       for(const {id} of own) for(const locale of ["ka","en"]) {
