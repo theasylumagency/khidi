@@ -5,7 +5,7 @@ import { executeIdempotent, withDomainTransaction, type DomainTransactionContext
 import { AppError, createUuidV7, decryptSecretAes256Gcm, encryptSecretAes256Gcm, sha256Hex } from "@khidi/shared";
 import { webhookSignature } from "@khidi/shared/webhook-signature";
 import { z } from "zod";
-import { catalogEventTypes, eventProductIds, pilotCatalogEventTarget, projectWebhook } from "./webhook-projection.ts";
+import { catalogEventTypes, eventProductIds, pilotCatalogEventTarget, projectWebhook, feedbackEventTypes } from "./webhook-projection.ts";
 import { sendWebhook, webhookUrl, type WebhookTransport } from "./webhook-transport.ts";
 export { verifyWebhookSignature } from "@khidi/shared/webhook-signature";
 export { sendWebhook, webhookUrl } from "./webhook-transport.ts";
@@ -65,7 +65,7 @@ export async function fanoutStorefrontEvents(db:DbExecutor,onlyEventId?:string) 
       sql`NOT EXISTS(SELECT 1 FROM webhook_fanout f WHERE f.event_id=${outboxEvents.id})`)).orderBy(asc(outboxEvents.id)).limit(50);
     for(const event of events) {
       const ids=await eventProductIds(ctx.tx,event);
-      const targets=ids.length && event.eventType!=="CATALOG_FEEDBACK_SUBMITTED" ? await ctx.tx.selectDistinct({id:storefrontListings.storefrontId}).from(storefrontListings).where(and(inArray(storefrontListings.skuId,ids),event.storefrontId ? eq(storefrontListings.storefrontId,event.storefrontId) : undefined)) : [];
+      const targets=ids.length && !feedbackEventTypes.includes(event.eventType) ? await ctx.tx.selectDistinct({id:storefrontListings.storefrontId}).from(storefrontListings).where(and(inArray(storefrontListings.skuId,ids),event.storefrontId ? eq(storefrontListings.storefrontId,event.storefrontId) : undefined)) : [];
       const pilot=await pilotCatalogEventTarget(ctx.tx,event,ids);
       const targetIds=new Set(targets.map(target=>target.id));
       if(pilot)targetIds.add(pilot);

@@ -83,11 +83,27 @@ it("syncs only submitted, confirmed fields to the mapped SKU and preserves canon
         ).toHaveLength(0);
         // ADR-022: a later round's submission becomes the editorial authority; the earlier one stays as history.
         const later = { ...response, fields: { ...fields, name: { ...fields.name, value: ["მეორედ გადახედილი სახელი"] } } };
+        const laterId = uuid();
         await tx.execute(sql`INSERT INTO catalog_feedback_entries(id,product_id,actor_id,revision,round_no,submitted,response,card)
-          VALUES (${uuid()},${review},${actor},3,2,true,${JSON.stringify(later)}::jsonb,'{}')`);
+          VALUES (${laterId},${review},${actor},3,2,true,${JSON.stringify(later)}::jsonb,'{}')`);
         expect(await readCatalogEditorial(tx, sku.id)).toMatchObject({
           revision: 3, approved_fields: { name: ["მეორედ გადახედილი სახელი"] }
         });
+        // ADR-025: transfers amend exactly one submission, in order; another entry's transfers do not apply.
+        await tx.execute(sql`RESET ROLE`);
+        await tx.execute(sql`INSERT INTO catalog_feedback_line_transfers(id,entry_id,seq,field,match,line,position,kind,note) VALUES
+          (${uuid()},${laterId},1,'facts','ზეთი','ზეთი: 10W-40 — 1 ლ','end','ANSWER','test'),
+          (${uuid()},${laterId},2,'facts','ბრენდი','ბრენდი: RATO','start','ANSWER','test'),
+          (${uuid()},${laterId},3,'facts','მოდელი',NULL,'end','CORRECTION','test'),
+          (${uuid()},${laterId},4,'facts','ზეთი','ზეთი: 10W-40 — 1 ლ','end','ANSWER','test'),
+          (${uuid()},${laterId},5,'kit',NULL,'შლანგი','end','ANSWER','test'),
+          (${uuid()},${closed.body.id},1,'facts',NULL,'არ უნდა გამოჩნდეს','end','ANSWER','test')`);
+        await tx.execute(sql`SET LOCAL ROLE hub_app`);
+        const label = (l: string) => l.split(":")[0]!.trim(), base = fields.facts.value;
+        const withBrand = base.some(l => label(l) === "ბრენდი") ? base.map(l => label(l) === "ბრენდი" ? "ბრენდი: RATO" : l) : ["ბრენდი: RATO", ...base];
+        const amended = await readCatalogEditorial(tx, sku.id);
+        expect(amended?.approved_fields.facts).toEqual([...withBrand.filter(l => label(l) !== "მოდელი"), "ზეთი: 10W-40 — 1 ლ"]);
+        expect(amended?.approved_fields.kit).toEqual([...fields.kit.value, "შლანგი"]);
         throw rollback;
       })
     ).rejects.toBe(rollback);
