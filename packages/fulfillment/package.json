@@ -9,6 +9,7 @@
     "./delivery-changes": "./src/delivery-changes.ts",
     "./shipments": "./src/shipments.ts",
     "./shipment-model": "./src/shipment-model.ts",
+    "./payment-routing": "./src/payment-routing.ts",
     "./delivery-tariff": "./src/delivery-tariff.ts",
     "./office": "./src/office.ts",
     ".": "./src/index.ts",
