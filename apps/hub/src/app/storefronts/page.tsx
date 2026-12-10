@@ -1,3 +1,5 @@
+import { readPaymentRouting } from "@khidi/fulfillment/payment-routing";
+import { PaymentRoutingForm } from "../../components/payment-routing-form.tsx";
 import { TableScroll } from "../../components/table-scroll.tsx";
 import { t } from "@khidi/i18n";
 import { getDb } from "@khidi/db";
@@ -16,6 +18,9 @@ export default async function StorefrontsPage() {
     listStorefronts(db), listPendingPairings(db, admin), isSharedWarehouseBrowser()
   ]);
 
+  const routes = await Promise.all(storefronts.filter(sf => sf.active).map(async sf => ({
+    store: sf.id, name: sf.name, routing: await readPaymentRouting(db, sf.id),
+  })));
   return (
     <div className="hub-stack">
       <StorefrontPairing stores={storefronts.filter(s => s.active).map(({ id, name, domain }) => ({ id, name, domain }))} pending={pending} sharedDevice={sharedDevice} />
@@ -64,6 +69,7 @@ export default async function StorefrontsPage() {
           </tbody>
         </table></TableScroll>
       </section>
+      {routes.map(route => <PaymentRoutingForm key={route.store} {...route} />)}
     </div>
   );
 }

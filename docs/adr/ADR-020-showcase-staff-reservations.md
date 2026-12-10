@@ -18,3 +18,7 @@ The store declares cash or card independently of delivery. A card checkout freez
 ## Online bank checkout
 
 For the owner's RODO bank checkout pilot, the paired storefront may also reserve using CARD or BANK_INSTALLMENT. The existing policy for that method specifies the deadline. The Hub holds the published cart at checkout and creates the controlled warehouse request and commits stock after the storefront verifies settlement with the bank. A declined or cancelled attempt releases its own hold. The payment attempt UUID scopes reserve, commit and release retries. Staff see the storefront order number. Customer identity and banking details stay outside the Hub.
+
+## Per-store payment routing (2026-12-10)
+
+An ADMIN selects the card, Apple Pay and Google Pay provider independently for each storefront and enables each bank's installments separately. The authenticated storefront reads its own current settings at `GET /api/v1/storefront/{store}/showcase?payments=routing`. Revision zero preserves the previous card adapter priority until the administrator selects a bank. Explicit selections never fall through to another bank. A storefront shows payment methods only when it has an operational adapter and the necessary merchant configuration. Wallets also require device support. The chosen provider stays with the order across retries and settlement.

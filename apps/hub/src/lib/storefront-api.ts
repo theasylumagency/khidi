@@ -1,6 +1,7 @@
 import { acknowledgeAddress,requestDeliveryChange } from "@khidi/fulfillment/delivery-changes";
 import { enabledShowcaseStore } from "@khidi/shared";
 import { acceptDeliveryReceipt,verifyDriverContact,publicShipmentSnapshot } from "@khidi/fulfillment/shipments";
+import { readPaymentRouting } from "@khidi/fulfillment/payment-routing";
 import { pickupPoints, readDeliveryTariff } from "@khidi/fulfillment/delivery-tariff";
 import { NextResponse } from "next/server";
 import { type DbExecutor, getDb } from "@khidi/db";
@@ -60,6 +61,8 @@ export async function handleStorefrontApi(request:Request,params:{store:string;r
       if (url.searchParams.size !== 1 || url.searchParams.get("mode") !== "hybrid") throw new AppError("VALIDATION_ERROR", "Unexpected query parameters.");
       return apiJson(await storefrontHybridShowcase(db,credential.storefrontKey));
     }
+    if (request.method === "GET" && resource === "showcase" && path.length === 1 && url.searchParams.size === 1 && url.searchParams.get("payments") === "routing")
+      return apiJson(await readPaymentRouting(db, credential.storefrontId));
     if (request.method === "GET" && resource === "showcase" && path.length === 1 && url.searchParams.size === 1 && url.searchParams.get("delivery") === "tariff")
       return apiJson({...await readDeliveryTariff(db),pickupPoints:(await pickupPoints(db,credential.storefrontId)).map(({id,name,address,hours})=>({id,name,address,hours}))});
     if (request.method === "GET" && resource === "showcase" && path.length === 1 && url.searchParams.size === 1 && url.searchParams.has("shipments"))
