@@ -6,7 +6,7 @@ import { workflowCommand } from "@khidi/reservations/internal";
 import { AppError, createUuidV7 } from "@khidi/shared";
 import { boundedRecord } from "@khidi/shared/input-limits";
 import { assertFulfillmentOfficeAccess } from "./office.ts";
-import { catalogVersion, destinations, zones, type ZoneDraft } from "./zone-plan.ts";
+import { catalogVersion, destinations, unpackOverrides, zones, type ZoneDraft } from "./zone-plan.ts";
 
 type Staff = { type: "USER"; userId: string };
 const destinationIds = new Set<string>(destinations.map(row => row.id));
@@ -19,7 +19,10 @@ const snapshot = z.object({
   overrides: z.record(z.string(), zone)
 }).strict();
 const edit = snapshot.extend({
-  overrides: boundedRecord(z.string().refine(id => destinationIds.has(id)), zone, destinationIds.size)
+  overrides: z.union([
+    z.string().length(destinations.length).regex(/^[0-3]+$/).transform(unpackOverrides),
+    boundedRecord(z.string().refine(id => destinationIds.has(id)), zone, destinationIds.size)
+  ])
 });
 
 async function assertAdmin(db: DbExecutor, staff: Staff) {
@@ -28,7 +31,7 @@ async function assertAdmin(db: DbExecutor, staff: Staff) {
   }
 }
 
-async function latestDraft(db: DbExecutor): Promise<ZoneDraft> {
+export async function latestDraft(db: DbExecutor): Promise<ZoneDraft> {
   const result = await db.execute(sql`
     select revision, catalog_version as "catalogVersion", overrides,
       jsonb_build_object('near',near_minor,'standard',standard_minor,'difficult',difficult_minor) as fees

@@ -1,5 +1,9 @@
-/** Private planning data. Never use this partial catalog as a storefront service area. */
-export const catalogVersion = "ge-pilot-2026-12-16.1";
+import directory from "./zone-directory.json" with {type:"json"};
+import uplands from "./zone-uplands.json" with {type:"json"};
+import postal from "./zone-postcodes.json" with {type:"json"};
+
+/** Bump the version on ANY change to sources, ordering or suggestions (ADR-025). */
+export const catalogVersion = "ge-2026-12-16.2";
 export const zones = ["near", "standard", "difficult"] as const;
 export type Zone = typeof zones[number];
 export type ZoneDraft = {
@@ -8,38 +12,37 @@ export type ZoneDraft = {
   fees: Record<Zone, number>;
   overrides: Record<string, Zone>;
 };
-export type Destination = {
+type Evidence = {
   id: string;
   name: string;
   area: string;
   /** Examples for search only. No claim of full street coverage. */
   codes?: readonly string[];
-  historicalCode?: string;
-} & ({reason:"warehouse" | "scheduled" | "highland"} |
-     {reason:"review"; check:"localRoute" | "access" | "homonym"});
+} & ({reason:"warehouse" | "scheduled" | "highland" | "mountain" | "baseline"} |
+     {reason:"review"; check:"localRoute" | "access" | "homonym" | "shared" | "mismatch"});
 
 /** Stable private keys, not postal codes or courier IDs. See ADR-025 for sources. */
-export const destinations: readonly Destination[] = [
-  {id:"tbilisi", name:"თბილისი", area:"თბილისი", reason:"warehouse", codes:["0102","0163"]},
-  {id:"okami-kaspi", name:"ოკამი", area:"კასპი", reason:"warehouse", historicalCode:"2614"},
-  {id:"zestafoni", name:"ზესტაფონი", area:"ზესტაფონი", reason:"warehouse", codes:["2000"]},
-  {id:"mtskheta", name:"მცხეთა", area:"მცხეთა", reason:"review", check:"localRoute", codes:["3300"]},
-  {id:"mestia", name:"მესტია", area:"მესტია", reason:"highland", codes:["3200"]},
-  {id:"kutaisi", name:"ქუთაისი", area:"ქუთაისი", reason:"scheduled", codes:["4600"]},
-  {id:"kaspi", name:"კასპი", area:"კასპი", reason:"review", check:"localRoute", codes:["2600"]},
+const routes: readonly Evidence[] = [
+  {id:"tbilisi", name:"თბილისი", area:"თბილისი", reason:"warehouse"},
+  {id:"okami-kaspi", name:"ოკამი", area:"კასპი", reason:"warehouse"},
+  {id:"zestafoni", name:"ზესტაფონი", area:"ზესტაფონი", reason:"warehouse"},
+  {id:"mtskheta", name:"მცხეთა", area:"მცხეთა", reason:"review", check:"localRoute"},
+  {id:"mestia", name:"მესტია", area:"მესტია", reason:"highland"},
+  {id:"kutaisi", name:"ქუთაისი", area:"ქუთაისი", reason:"scheduled"},
+  {id:"kaspi", name:"კასპი", area:"კასპი", reason:"review", check:"localRoute"},
   {id:"saguramo", name:"საგურამო", area:"მცხეთა", reason:"review", check:"localRoute"},
   {id:"natakhtari", name:"ნატახტარი", area:"მცხეთა", reason:"review", check:"localRoute"},
-  {id:"chokhatauri", name:"ჩოხატაური", area:"ჩოხატაური", reason:"scheduled", historicalCode:"4900"},
-  {id:"bakhmaro", name:"ბახმარო", area:"ჩოხატაური", reason:"review", check:"access", historicalCode:"4900"},
-  {id:"ambrolauri", name:"ამბროლაური", area:"ამბროლაური", reason:"highland", codes:["0400"]},
+  {id:"chokhatauri", name:"ჩოხატაური", area:"ჩოხატაური", reason:"scheduled"},
+  {id:"bakhmaro", name:"ბახმარო", area:"ჩოხატაური", reason:"review", check:"access"},
+  {id:"ambrolauri", name:"ამბროლაური", area:"ამბროლაური", reason:"highland"},
   {id:"oni", name:"ონი", area:"ონი", reason:"highland"},
   {id:"tsageri", name:"ცაგერი", area:"ცაგერი", reason:"highland"},
   {id:"lentekhi", name:"ლენტეხი", area:"ლენტეხი", reason:"highland"},
-  {id:"keda", name:"ქედა", area:"ქედა", reason:"highland", codes:["6100"]},
+  {id:"keda", name:"ქედა", area:"ქედა", reason:"highland"},
   {id:"shuakhevi", name:"შუახევი", area:"შუახევი", reason:"highland"},
   {id:"khulo", name:"ხულო", area:"ხულო", reason:"highland"},
   {id:"stepantsminda", name:"სტეფანწმინდა", area:"ყაზბეგი", reason:"highland"},
-  {id:"batumi", name:"ბათუმი", area:"ბათუმი", reason:"scheduled", codes:["6000"]},
+  {id:"batumi", name:"ბათუმი", area:"ბათუმი", reason:"scheduled"},
   {id:"kobuleti", name:"ქობულეთი", area:"ქობულეთი", reason:"scheduled"},
   {id:"ozurgeti", name:"ოზურგეთი", area:"ოზურგეთი", reason:"scheduled"},
   {id:"lanchkhuti", name:"ლანჩხუთი", area:"ლანჩხუთი", reason:"scheduled"},
@@ -69,15 +72,64 @@ export const destinations: readonly Destination[] = [
   {id:"bolnisi", name:"ბოლნისი", area:"ბოლნისი", reason:"scheduled"},
   {id:"gardabani", name:"გარდაბანი", area:"გარდაბანი", reason:"scheduled"},
   {id:"dusheti", name:"დუშეთი", area:"დუშეთი", reason:"scheduled"},
-  {id:"okami-akhalkalaki", name:"ოკამი", area:"ახალქალაქი", reason:"review", check:"homonym", historicalCode:"0719"},
+  {id:"okami-akhalkalaki", name:"ოკამი", area:"ახალქალაქი", reason:"review", check:"homonym"},
   {id:"gudauri", name:"გუდაური", area:"ყაზბეგი", reason:"review", check:"access"},
 ];
+
+export type Destination = Evidence & {
+  region:string; kind:string; unit?:string;
+  /** Partial, current address examples suitable for search only. */
+  lookupCodes?:readonly string[];
+  highlandHint?:boolean;
+};
+
+const evidence = new Map(routes.map(d=>[d.id,d]));
+const mountain = new Set<string>(uplands.mountain);
+const review = new Set<string>(uplands.review);
+const codes:Record<string,string[]> = postal;
+const priority = new Map(routes.map((row,index)=>[row.id,index]));
+function buildDirectory(): Destination[] {
+  const rows:Destination[] = [];
+  for (const [area,group] of Object.entries(directory)) {
+    for (const fields of group.places) {
+      const [id,name,kind,unit] = fields;
+      if (!id || !name || !kind) throw new Error("Incomplete settlement reference");
+      const d = evidence.get(id);
+      if (d && (d.name!==name || d.area!==area)) throw new Error("Check settlement identity");
+      // A group with no distinguishing community must have a single explicit assignment.
+      const suggestion: Evidence = d ?? (/^ge-\d+-\d+$/.test(id)
+        ? {id, name, area, reason:"review",check:"shared"}
+        : review.has(id) ? {id,name,area,reason:"review",check:"mismatch"}
+        : {id, name, area, reason:mountain.has(id)?"mountain":"baseline"});
+      const lookupCodes=codes[id];
+      rows.push({...suggestion,region:group.region, kind, unit, lookupCodes,highlandHint:mountain.has(id),
+        codes:lookupCodes});
+    }
+  }
+  return rows.sort((a,b)=>(priority.get(a.id)??999)-(priority.get(b.id)??999) ||
+    (a.id<b.id?-1:a.id>b.id?1:0));
+}
+export const destinations:readonly Destination[]=buildDirectory();
+
+// A bounded positional encoding permits an all-country edit in a single 16 KiB
+// transaction. The server checks the catalog version and exact length before use.
+export function packOverrides(overrides: ZoneDraft["overrides"]) {
+  return destinations.map(d=>Object.hasOwn(overrides,d.id)?String(zones.indexOf(overrides[d.id]!)+1):"0").join("");
+}
+export function unpackOverrides(packed:string):ZoneDraft["overrides"] {
+  if (packed.length!==destinations.length || /[^0-3]/.test(packed)) throw new Error("Invalid assignment");
+  const overrides:ZoneDraft["overrides"]={};
+  destinations.forEach((d,index)=>{if (packed[index]!=="0") overrides[d.id]=zones[Number(packed[index])-1]!;});
+  return overrides;
+}
 
 const byId = new Map(destinations.map(d => [d.id, d]));
 export function suggestedZone(d: Destination): Zone | null {
   switch (d.reason) {
     case "warehouse": return "near";
+    case "baseline":
     case "scheduled": return "standard";
+    case "mountain":
     case "highland": return "difficult";
     case "review": return null;
   }
@@ -93,8 +145,8 @@ export function zoneFor(overrides: ZoneDraft["overrides"], id: string): Zone | n
 export function findDestinations(query: string, rows = destinations) {
   const tokens = query.toLocaleLowerCase("ka-GE").trim().split(/\s+/u);
   return rows.filter(d => tokens.every(q =>
-    d.name.includes(q) || d.area.includes(q) ||
-    d.codes?.some(code => code.startsWith(q)) || d.historicalCode?.startsWith(q)));
+    d.name.toLowerCase().includes(q) || d.area.includes(q) || d.unit?.includes(q) || d.region.includes(q) || d.kind.includes(q) ||
+    d.codes?.some(code => code.startsWith(q))));
 }
 
 export function editZones(overrides: ZoneDraft["overrides"], ids: readonly string[], zone: Zone | null) {
@@ -124,4 +176,34 @@ export function previewCharge(plan: ZoneDraft, id: string, subtotalMinor: number
   if (zone && plan.catalogVersion === catalogVersion) return plan.fees[zone];
   const { near, standard, difficult } = plan.fees;
   return near === standard && near === difficult ? near : null;
+}
+
+// A local plan carries no permission, actor, publication flag or database revision.
+// Always compare it with the draft currently loaded by the authenticated editor.
+export function exportZonePlan(draft:ZoneDraft) {
+  return JSON.stringify({catalogVersion:draft.catalogVersion,fees:draft.fees,overrides:draft.overrides});
+}
+export function importZonePlan(text:string,base:ZoneDraft):ZoneDraft {
+  if (text.length>131072) throw new Error("Large plan");
+  const data:unknown=JSON.parse(text);
+  function record(value:unknown):value is Record<string,unknown>{
+    return value!==null && typeof value==="object" && !Array.isArray(value);
+  }
+  if (!record(data) || Object.keys(data).length!==3 || data.catalogVersion!==catalogVersion ||
+    !record(data.fees) || Object.keys(data.fees).length!==3 || !record(data.overrides))
+    throw new Error("Invalid plan");
+  const fees={...base.fees};
+  for(const key of zones){
+    const value=data.fees[key];
+    if(typeof value!=="number" || !Number.isSafeInteger(value) || value<0 || value>2147483647)
+      throw new Error("Invalid fee");
+    fees[key]=value;
+  }
+  const overrides:ZoneDraft["overrides"]={};
+  for (const [id,zone] of Object.entries(data.overrides)) {
+    if (!byId.has(id) || (zone!=="near" && zone!=="standard" && zone!=="difficult"))
+      throw new Error("Invalid assignment");
+    overrides[id]=zone;
+  }
+  return {catalogVersion,revision:base.revision,fees,overrides};
 }

@@ -22,7 +22,7 @@ export async function cancelDeliveryItem(db:DbExecutor,userId:string,key:string,
     if(!ref)throw new AppError("NOT_FOUND","Order not found.");
     const hold=await lockReservation(ctx.tx,staff,ref.reservationId,true);
     const facts=(await ctx.tx.execute(sql`select f.status,i.quantity as ordered,i.final_unit_price_minor as price,v.remaining,
-      d.subtotal_minor,d.fee_minor,t.threshold_minor,t.fee_minor as rule_fee,
+      d.subtotal_minor,d.fee_minor,t.threshold_minor,coalesce(d.zone_fee_minor,t.fee_minor) as rule_fee,
       (select coalesce(sum(amount_minor),0) from delivery_item_cancellations where request_id=f.id) as previous_amount,
       (select sum(quantity) from reservation_items where reservation_id=f.reservation_id)-
       (select coalesce(sum(quantity),0) from delivery_item_cancellations where request_id=f.id) as outstanding

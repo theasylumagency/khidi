@@ -12,7 +12,12 @@ import { databaseNow, demand, movement, scheduleExpiry, type Line, type Storefro
 
 export const showcaseOrderSchema = z.object({
   action: z.literal("reserve"),
-  tariff: z.object({revision:z.number().int().positive(), feeMinor:z.number().int().min(0).max(2147483647),pickupId:z.string().uuid().optional()}).strict().optional(),
+  tariff: z.object({
+    revision: z.number().int().positive().max(2147483647),
+    feeMinor: z.number().int().min(0).max(2147483647),
+    pickupId: z.string().uuid().optional(),
+    destinationId: z.string().max(64).regex(/^[a-z0-9][a-z0-9-]*$/).optional()
+  }).strict().optional(),
   payment: z.enum(["cash", "card"]).optional(),
   onlinePayment: z.enum(["CARD", "BANK_INSTALLMENT"]).optional(),
   orderNumber: z.string().regex(/^[A-Z]{1,8}-[0-9]{1,16}$/).optional(), confirmBy: z.string().datetime(), delivery: z.enum(["pickup", "delivery"]),
@@ -21,8 +26,52 @@ export const showcaseOrderSchema = z.object({
 }).strict().refine(input => Boolean(input.onlinePayment) === Boolean(input.orderNumber) && !(input.onlinePayment && input.payment))
   .refine(input => new Set(input.items.map(item => item.productId)).size === input.items.length);
 
+/** Use only the immutable published directory. Sharing the publisher's lock also
+ * closes the legacy no-tariff path as soon as a zonal revision takes effect. */
+async function validateTariff(ctx: DomainTransactionContext, input: z.infer<typeof showcaseOrderSchema>) {
+  await ctx.tx.execute(sql`select pg_advisory_xact_lock_shared(hashtext('delivery-tariff'))`);
+  const quote = input.tariff;
+  const [rule] = (await ctx.tx.execute<{
+    revision: number; threshold_minor: number; fee_minor: number; zonal: boolean;
+    zone_key: string | null; near_minor: number | null; standard_minor: number | null; difficult_minor: number | null;
+  }>(sql`
+    select t.revision, t.threshold_minor, t.fee_minor, p.tariff_revision is not null as zonal,
+      p.directory -> ${quote?.destinationId ?? null}::text ->> 'zone' as zone_key,
+      d.near_minor, d.standard_minor, d.difficult_minor
+    from (select * from delivery_tariffs order by revision desc limit 1) t
+    left join delivery_zone_publications p on p.tariff_revision=t.revision
+    left join delivery_zone_drafts d on d.revision=p.draft_revision and d.catalog_version=p.catalog_version
+  `)).rows;
+  demand(rule, "Delivery tariff is unavailable.");
+  if (!quote) {
+    demand(!rule.zonal, "The current delivery tariff is required.");
+    return null;
+  }
+  demand(quote.revision === rule.revision, "The delivery tariff has changed.");
+  const pickup = input.delivery === "pickup";
+  demand(pickup === Boolean(quote.pickupId), "Pickup location does not match delivery method.");
+  let zone: string | null = null;
+  let rate: number | null = null;
+  if (rule.zonal && !pickup) {
+    zone = rule.zone_key;
+    demand(quote.destinationId && (zone === "near" || zone === "standard" || zone === "difficult"),
+      "Select a settlement in the published directory.");
+    rate = rule[`${zone}_minor`];
+    demand(rate !== null, "Zone fee unavailable.");
+  } else {
+    demand(!quote.destinationId, "Unexpected delivery destination.");
+  }
+  const subtotal = input.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+  const fee = pickup || subtotal >= rule.threshold_minor ? 0 : rate ?? rule.fee_minor;
+  demand(Number.isSafeInteger(subtotal) && subtotal + fee <= 2147483647, "Invalid order total.");
+  demand(quote.feeMinor === fee, "Delivery charge does not match the saved tariff.");
+  return { revision: rule.revision, subtotal, fee, zone, rate,
+    pickupId: quote.pickupId ?? null, destinationId: quote.destinationId ?? null };
+}
+
 export async function reserveShowcaseItems(ctx: DomainTransactionContext, p: StorefrontPrincipal, key: string,
   input: z.infer<typeof showcaseOrderSchema>) {
+  const terms = await validateTariff(ctx, input);
   await acquireDomainLocks(ctx.tx, { sharedAdvisoryKeys: [IDENTITY_CATALOG_LOCK, INVENTORY_CONFIGURATION_LOCK] });
   const [store] = await ctx.tx.select().from(storefronts).where(eq(storefronts.id, p.storefrontId));
   demand(store?.active && store.availabilityPoolId, "Missing availability pool.");
@@ -51,20 +100,16 @@ export async function reserveShowcaseItems(ctx: DomainTransactionContext, p: Sto
   const [header] = await ctx.tx.insert(reservations).values({ id: createUuidV7(), storefrontId: store.id,
     storefrontOrderRef: input.orderNumber ?? key, paymentMethod, showcasePaymentDeclared: input.payment !== undefined || input.onlinePayment !== undefined, fulfillmentMode: "CONTROLLED_FULFILLMENT", showcaseHold: true,
     expiresAt: new Date(now.getTime() + (input.payment === "card" ? Math.min(timeout * 1000, remaining) : timeout * 1000)), createdByApiKeyId: p.apiKeyId, idempotencyKey: key }).returning();
-  if (input.tariff) {
-    const subtotal = input.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
-    demand(Number.isSafeInteger(subtotal) && subtotal <= 2147483647, "Invalid order total.");
-    await ctx.tx.execute(sql`select pg_advisory_xact_lock_shared(hashtext('delivery-tariff'))`);
-    const rule = await ctx.tx.execute(sql`select revision,threshold_minor,fee_minor from delivery_tariffs order by revision desc limit 1`);
-    const tariff = rule.rows[0] as {revision:number;threshold_minor:number;fee_minor:number} | undefined;
-    demand(tariff && tariff.revision === input.tariff.revision && input.tariff.feeMinor === (input.delivery === "pickup" || subtotal >= tariff.threshold_minor ? 0 : tariff.fee_minor),
-      "Delivery charge does not match the saved tariff.");
-    if(input.delivery === "pickup") {
-      demand(input.tariff.pickupId && (await ctx.tx.execute(sql`select id from pickup_locations where id=${input.tariff.pickupId} and storefront_id=${store.id} and active for share`)).rowCount,
-        "Pickup location does not belong to this store.");
-    } else demand(!input.tariff.pickupId,"Unexpected pickup location.");
-    await ctx.tx.execute(sql`insert into order_delivery_terms (reservation_id,tariff_revision,subtotal_minor,fee_minor,pickup_id)
-      values (${header!.id},${input.tariff.revision},${subtotal},${input.tariff.feeMinor},${input.tariff.pickupId??null})`);
+  if (terms) {
+    if (terms.pickupId) {
+      demand((await ctx.tx.execute(sql`select id from pickup_locations
+        where id=${terms.pickupId} and storefront_id=${store.id} and active for share`)).rowCount,
+      "Pickup location does not belong to this store.");
+    }
+    await ctx.tx.execute(sql`insert into order_delivery_terms
+      (reservation_id, tariff_revision, subtotal_minor, fee_minor, pickup_id, destination_key, zone_key, zone_fee_minor)
+      values (${header!.id}, ${terms.revision}, ${terms.subtotal}, ${terms.fee}, ${terms.pickupId},
+        ${terms.destinationId}, ${terms.zone}, ${terms.rate})`);
   }
   const lines: Line[] = [];
   const pools = new Map<string, string>();

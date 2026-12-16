@@ -1,48 +1,68 @@
 # ADR-025 · Editable delivery zones by settlement
 
-**Working draft · 2026-12-16**. The owner requested a private editor, independently adjustable amounts and automatic selection by destination. The live assignment of settlements, street data, delivery distances and rollout remain **Proposed**. The editor saves a planning version only.
+**Proposed for activation · 16 December 2026.** The owner requested automatic selection of three adjustable fees, an editable starting scheme and end-to-end integration. Customer-facing coverage, actual route difficulty, prices and production activation still require confirmation. Migrations alone leave the current tariff in effect.
 
-## Customer price and dispatch
+## What the customer pays
 
-Section 2.3 of the 9 December delivery specification (v1.4) separates the launch rate from future zonal pricing. The owner's follow-up asks us to adapt the zones to the three company locations and road access. Use the carrier's service data as evidence. Keep the customer fee independent of warehouse stock, split shipments, transfers, courier choice and the courier's weight-based invoice.
+Section 2.3 of the 9 December delivery specification (v1.4) separates launch pricing from future zonal pricing. Delivery depends on the selected destination. Neither the dispatch origin, warehouse stock, carrier, weight invoice nor splitting an order changes the customer fee. The original launch fee is GEL 15 and the draft initially has that same amount for all three zones. An active flat tariff can change independently. Compare it against all three amounts before switching.
 
-The shared initial plan starts each fee at GEL 15. The editor uses the existing inclusive free-delivery threshold (initially GEL 300 of merchandise after discounts) and always previews free store pickup. This includes heavy goods. A uniform fee or free delivery can be displayed before a settlement is selected. A deliverable address is still needed to fulfill a delivery. Changes to tariffs never retroactively change orders.
+Calculate on the merchandise subtotal after discounts in integer tetri. At or above the configured threshold (initially GEL 300), delivery is free, including heavy items. Store pickup is always free and requires an active pickup point belonging to the current store. Before a destination is known the basket can show an unambiguous uniform or free rate. Every zonal courier order still needs an explicit settlement. Never use a partial postcode, unknown locality, approximate spelling or first search match to authorize a price.
 
-## Starting classification
+Financial and delivery terms of prior orders are immutable. Preserve the selected rate even where free delivery applied. Changes of address may correct details within the original destination. A new destination or a partial cancellation which changes the charge requires separate agreement. No automatic increase or silent repricing. Do not edit the established legal text of an existing shop through the tariff editor.
 
-| Group | Evidence for a suggestion | What remains to check |
-| --- | --- | --- |
-| Near a warehouse | The three anchor settlements are Tbilisi (147 Tsereteli Ave), Okami in Kaspi (km 40 on the Tbilisi–Leselidze road) and Zestafoni (60 Rustaveli St). | Confirm dispatch entrances and serviced routes before adding surrounding areas. The owner's original 10–20 km range was exploratory. |
-| Standard | A named, regular delivery route in the supplied schedule, with no known difficult-access or local-route conflict in the sample. | Verify settlement identity, regular service and operating experience. A blank schedule or an unknown locality never implies this group. |
-| Difficult access | OnWay's business offer explicitly lists Keda, Shuakhevi, Khulo, Ambrolauri, Oni, Tsageri, Lentekhi, Mestia and Stepantsminda. | Review the company's own routes, seasonal access and official highland data. A highland designation alone cannot set a live price. |
+## Starting evidence and limits
 
-The private 51-row pilot contains 3 anchor suggestions, 31 standard suggestions, 9 difficult suggestions and 8 unsettled entries. The latter require local route checks, access checks or confirmation of identity. Review is a status, not a fourth fee. A conflict between short distance and hard access must remain visible until resolved. The pilot makes no claims about national coverage or actual driving distances. Do not infer the meaning of stars in the schedule, treat an entire municipality as a single destination, or send any customer information to a carrier for preview.
+Use three distinct anchors. The [company contact page](https://agro-trade.ge/contact-us/) lists Tbilisi, 147 Tsereteli Ave, Okami in Kaspi at km 40 of the Tbilisi–Leselidze road, and Zestafoni, 60 Rustaveli St. The first is named as a warehouse. The owner identifies all three as dispatch locations. The earlier 10–20 km radius was exploratory. Do not assert measured distances or treat a municipality as one service area. Add nearby destinations only after checking practical driving time, road access and actual experience.
 
-For expansion, match destination IDs to reliable settlement data. Where measured routes are available, compare driving time and road distance from all three confirmed dispatch points to the same reference point in a settlement. Compare the best practical route to an agreed service range for its warehouse, with road and seasonal restrictions considered separately. Flag conflicting evidence and missing data for review. Keep an explicit assignment when new suggestions are calculated. A new warehouse can change the proposed route without affecting any live order. No threshold for distance or time is active.
+The 9 December OnWay 2027 business offer and schedule provide a useful starting point. The schedule is incomplete and the stars are ambiguous. Its nine explicit highland examples are Keda, Shuakhevi, Khulo, Ambrolauri, Oni, Tsageri, Lentekhi, Mestia and Stepantsminda. These inform draft suggestions. There is no live courier quote or transfer of personal data to a carrier in this workflow.
 
-## Settlement and postcode
+The internal 2026-12-16 reference combines the [ComCom address API](https://address.comcom.ge/), the [Rural Development Agency annex](https://rdasiteapi.mepa.gov.ge/api/media/blob/4e53ce39-2c32-41e9-f1c8-08db667d094b), [Decree 671 and amendments](https://matsne.gov.ge/ka/document/view/3143135), [Decree 265](https://matsne.gov.ge/ka/document/view/6253832), [GPost search](https://www.gpost.ge/help/postal-codes) and [service centres](https://www.gpost.ge/help/offices).
 
-Use a stable settlement ID plus municipality and, where required for disambiguation, administrative unit. Display matching names and locality details to the shopper. A four-digit postal code is a string and can accelerate a search. Preserve the leading zero. Several localities can share a code and some cities have multiple codes. Never convert a postal prefix or the first search match directly into a price.
+Of 3,846 reference rows, 101 outside the eleven configured shop regions and one placeholder are excluded. There are 3,744 in-scope rows in 64 municipalities. Thirteen identical-name pairs have separate community labels. Eleven other pairs lack a reliable distinguishing label and share a single reviewable tariff destination each, retaining both source IDs in the group key. A customer can still specify directions in the shop. Check the actual service area and data use terms before activation. The list does not prove nationwide coverage or route availability.
 
-In the future customer address flow, the buyer selects a settlement and types the street details. Avoid requiring buyers to know a postcode. Populate a postcode only when a current authorized database resolves the address unambiguously. If a carrier requires a code and automatic lookup cannot supply one, ask for the missing detail before handing the shipment to that carrier. If a typed code conflicts with a place, show matching settlement choices for confirmation. Retain street, house number, postcode entered by the buyer and other personal data in the store. Khidi should receive only the minimum public reference data needed to calculate a fee. Avoid customer-linked street data, postal codes or address logs in the Hub.
+| Draft group | Count | Starting evidence |
+| --- | ---: | --- |
+| Near | 3 | Anchor settlements only |
+| Standard | 1,925 | 31 schedule suggestions and 1,894 initial planning defaults with no verified road assessment |
+| Difficult | 1,764 | 9 carrier examples and 1,755 additional highland matches |
+| Review | 41 | 8 pilot route or identity checks, 11 shared labels, 22 source discrepancies |
+| Total | 3,733 | Only the first three groups are fees |
 
-The sample code matches support private search only. The historical examples of Chokhatauri and Bakhmaro sharing 4900, and the two Okamis, are labeled as archival. Their inclusion is a regression case for ambiguity. They must never populate a live address. The public Georgian Post form is a manual lookup. No automated bulk feed, coverage guarantee or production API has been confirmed.
+The annex comparison finds 1,010 uniquely named matches and 758 distinct entries under eleven municipality-wide designations. One conflicting match is withheld. There are 32 unresolved named annex rows. Conflicting evidence is marked for review where possible. A highland designation cannot prove that a road is difficult. An unmatched entry cannot prove easy access. Review the proposed coverage and use commercial judgment at plan level, never on a shopper's individual transaction.
 
-## Editor and persistence
+Postal hints are deliberately partial. They include 77 service-centre examples and 23 additional geographic search matches, 100 associations over 83 destinations. Filter by four-character codes, preserving zeroes. Kaspi's Okami and Kaspi share 2600. Akhalkalaki's Okami is under 0700. Mtskheta, Saguramo and Natakhtari share 3300. Do not fill a street code automatically from a town. Archived postal entries and the pilot's historical codes are excluded. No street-level GPost API or delivery guarantee is assumed.
 
-Apply additive migration 0090 before using the admin page. At /fulfillment/zones an active ADMIN can search by name, municipality or code, filter a group, inspect a reason, move one or several destinations, return to the suggested rule, simulate prices, undo, and review before saving. Overrides reference known settlement IDs. New catalog suggestions preserve overrides for retained IDs. A retired ID stays in historical drafts. An outdated browser cannot overwrite a newer catalog or draft. The private draft saves in a separate append-only table with actor, UTC timestamp, all three integer minor-unit amounts, catalog revision and exceptions. The existing domain transaction writes an audit and internal outbox record, with no storefront consumer. There is no publishing operation on this endpoint. Live delivery_tariffs, order_delivery_terms, published legal copy and store API behavior are unchanged.
+## Administrative controls
 
-## Conditions for publishing a differentiated rate
+The ADMIN page at /fulfillment/zones shows the live tariff, connected shops and last ten published versions. Select a region or municipality, filter by suggested or overridden group and search by name, community or available code. Selecting all marks the entire filtered set, including rows outside the first page. Apply an exception or restore automatic suggestions. Preview a discounted basket, compare changes and save a draft. Local JSON import only stages edits for comparison. It never supplies an actor, revision, publication approval or a payment amount. The self-contained preview has local storage and no live connection.
 
-1. Obtain a complete, current, checked service-area dictionary and evidence of access. OnWay can supplement this via the cities and regions API or a verified export. The exact carrier fields, origin effects and coverage must be confirmed before ingesting them. No dependency on a real-time courier quote is required. Import as a staged catalog with explicit conflict and exception reporting. Scale editing beyond the pilot by submitting bounded changes to stable IDs instead of a complete national snapshot.
-2. Verify each serviced settlement has exactly one effective zone, review the change summary, and approve the complete version. New, missing or inconsistent data keeps the previous published tariff in force.
-3. Integrate the chooser in both storefronts. A shopper can browse without a location. Recalculate after destination, discount or cart edits and show the confirmed total before payment. Before accepting payment check the selected address against the destination and the current quote. An ambiguous paid zonal quote requires a selection. Keep the legacy uniform API during the transition and reject attempts to bypass differentiated prices with old, altered or missing tariff data.
-4. Reconcile server-side display, checkout, reservation, card, wallet and installment paths. Freeze the applicable tariff and mapping revisions, zone and effective fee on the order. An approved change to an existing order uses its saved rules, with no silent surcharge. Test stale versions, duplicate requests, address mismatches, amounts below and at the threshold, pickup, heavy items and prior orders on both storefronts before activation. No publishing or deployment in this change.
+Migration 0090 stores append-only drafts. The UI packs overrides into one character per directory entry in stable order, keeping the full request within the existing 16 KiB limit. The server validates the catalog version and length, reconstructs known IDs and records fees and overrides by ID. Bump the catalog version for any change to data, ordering, suggestions or codes. Version conflicts require reloading. Historical versions are preserved. Manually assigned zones take precedence.
 
-## Evidence
+Migration 0091 adds an immutable directory snapshot indexed by tariff revision and the original zone, zone price and public destination key on applicable order terms. The seller keeps the street, name, contact information and any buyer-entered postcode. Hub delivery terms contain only the opaque settlement reference and pricing fields. The shop API receives no private evidence, reviewer notes or draft data.
 
-- Delivery and notifications v1.4 (2026-12-09), §§2.3–2.4, and the owner's follow-up on 16 December.
-- [Company locations](https://agro-trade.ge/contact-us/). Tbilisi is explicitly named as the main warehouse. Confirm exact dispatch access at the other two branches.
-- OnWay, 9 December 2026, “2027 წელი ბიზნეს ტარიფი.xlsx” and “მიწოდების გრაფიკი.xlsx”, [tariffs](https://onway.ge/tariffs) and [destination API](https://onway.ge/onway-api-ganakhleba).
-- [Georgian Post lookup](https://www.gpost.ge/help/postal-codes), [addressing guide, page 4](https://www.gpost.ge/Content/ContentFiles/c4bde3d1fbca2bbcfdf7c373b5fd5f53.pdf), [UPU addressing format](https://www.upu.int/UPU/media/upu/PostalEntitiesFiles/addressingUnit/geoEn.pdf) and [historical directory](https://www.matsne.gov.ge/ka/document/view/54400).
-- Examples of codes for particular addresses from [Mestia](https://www.mestia.gov.ge/en/node/1664), [Kaspi](https://www.kaspi.gov.ge/kaspis-municipaliteti1/kontaqti), [Mtskheta](https://mtskheta.gov.ge/ka/home&page=5) and the [published agency address list](https://old.moh.gov.ge/uploads/publicinformation/2023/06/21/d19814ef6e94cb91982f4d5bd3b41d54.pdf). Check their currency before using any code for shipping.
+Publishing is a separate authenticated command. Require the latest saved plan, the current live revision, a complete mapping, two distinct active order-enabled storefronts with valid service keys, and explicit confirmation of coverage and checkout testing. Key presence is a configuration check. It does not prove that either shop is reachable or running the new build. The administrator must verify the two builds. Draft saving and publishing share a lock. Publishing and checkout share the tariff lock. Record the result, audit and internal outbox in the same idempotent transaction. An explicit flat-mode confirmation creates a new revision and preserves the previous mapping.
+
+## Shop contract and release order
+
+1. Apply migrations 0090 and 0091 before using this Hub build. Keep the current flat tariff. Deploy compatible builds of each storefront before flipping the tariff. Verify the separate preview branch, its stock connection and order permissions. Offline catalog previews do not enable checkout.
+2. Authenticated GET on the showcase resource with delivery=tariff returns revision, thresholdMinor and store-scoped pickupPoints. Flat mode returns feeMinor. Zonal mode omits that field and returns zonal with catalogVersion and three fees. An old parser must fail closed. GET with delivery=destinations and revision=N returns only the currently published directory and its revision. A stale request conflicts. Cache solely by store, binding, revision and catalog version.
+3. Recalculate at checkout and at reservation. Send the exact tariff revision, feeMinor and destinationId for a delivery or pickupId for collection. The Hub rejects missing or stale zonal data, unknown destinations, cross-store pickup and adjusted prices. Freeze the actual amount and base zone rate. Payment retries and order documents retain the accepted amount.
+4. Rehearse in an isolated environment. Test both homonyms, a shared code, discounts, heavy items, 299.99 versus 300, pickup, address corrections, changed cart contents, unavailable service, duplicate submissions and bank recovery. Confirm both stores actually run compatible checkouts. Do not publish sample overrides or change prices to test a live payment.
+5. Check warehouse service areas, seasonal access, explicit review flags, delivery obligations and current price disclosure. The owner can keep the flat mode indefinitely. When ready, save and publish with confirmation, then verify a new quote in each shop. For rollback, use the explicit return to a flat tariff on the fulfillment page before removing zonal code. Keep the database history.
+
+## Reference refresh
+
+Use a separate working folder. Fetch only the public non-geometry lists from the documented API. The pinned annex uses pdftotext. Never overwrite the running directory with an unreviewed download.
+
+```sh
+work=$(mktemp -d)
+for endpoint in settlements municipality region
+do
+  curl -fsSL "https://address.comcom.ge/api/v1/$endpoint" -o "$work/$endpoint.json" || exit 1
+done
+python3 scripts/zones/prepare.py "$work" "$work/normalized.json" > "$work/zone-directory.json"
+curl -fsSL https://rdasiteapi.mepa.gov.ge/api/media/blob/4e53ce39-2c32-41e9-f1c8-08db667d094b -o "$work/rda_doc"
+python3 scripts/zones/mountain.py "$work"
+```
+
+Inspect the diff, missing names, manual overrides and ambiguous groups. Review amendments since the pinned annex. Recheck partial postal hints separately with GPost. If IDs are reassigned, migrate only confirmed matches and flag the others. Stage the new data, bump catalogVersion, update the regression counts and run the tests. A new directory never changes a published order or tariff until an explicit publication.

@@ -9,7 +9,8 @@ import { assertFulfillmentOfficeAccess } from "./office.ts";
 
 const uuid=z.string().uuid();
 const submit=z.object({action:z.literal("request_change"),request:uuid,id:uuid,
-  number:z.string().regex(/^[A-Z]{1,8}-\d{1,16}$/).optional(),kind:z.enum(["items","address","pickup","cancellation"]),source:z.enum(["customer","staff"])}).strict();
+  number:z.string().regex(/^[A-Z]{1,8}-\d{1,16}$/).optional(),kind:z.enum(["items","address","pickup","cancellation"]),source:z.enum(["customer","staff"]),
+  destinationId:z.string().max(64).regex(/^[a-z0-9][a-z0-9-]*$/).optional()}).strict();
 const review=z.object({op:z.literal("review_change"),request:uuid,id:uuid,revision:z.number().int().positive(),
   state:z.enum(["reviewing","contact","replacement","declined","approved"]),reason:z.string().trim().min(1).max(500)}).strict();
 export type Change={id:string;kind:z.infer<typeof submit>["kind"];state:"applied"|"submitted"|z.infer<typeof review>["state"];revision:number};
@@ -19,14 +20,23 @@ export async function deliveryChanges(db:DbExecutor,request:string) {
 export async function requestDeliveryChange(db:DbExecutor,p:StorefrontPrincipal,raw:unknown) {
   const input=parseInput(submit,raw);
   return withDomainTransaction(db,{storefrontId:p.storefrontId,principalType:"STOREFRONT_SERVICE",principalId:p.apiKeyId},async ctx=>{
-    const order=await ctx.tx.execute(sql`select id from fulfillment_requests where id=${input.request} and storefront_id=${p.storefrontId} for update`);
+    const order=await ctx.tx.execute(sql`select d.destination_key from fulfillment_requests f
+      left join order_delivery_terms d on d.reservation_id=f.reservation_id
+      where f.id=${input.request} and f.storefront_id=${p.storefrontId} for update of f`);
     if(!order.rowCount) throw new AppError("NOT_FOUND","Order not found.");
+    // A street correction may keep the original terms. A different settlement
+    // needs a separately agreed change, even if today's rates happen to coincide.
+    const expected = input.kind === "address" ? order.rows[0]?.destination_key : null;
+    if ((input.destinationId ?? null) !== expected) {
+      throw new AppError("PRECONDITION_FAILED","The original delivery destination is required.");
+    }
     const old=await ctx.tx.execute(sql`select id,kind,source from delivery_change_requests where request_id=${input.request} and id=${input.id}`);
     if(old.rows[0]?.kind===input.kind && old.rows[0]?.source===input.source) return {id:input.id};
     const added=await ctx.tx.execute(sql`insert into delivery_change_requests(id,request_id,kind,source,store_order_number)
       values(${input.id},${input.request},${input.kind},${input.source},${input.number??null}) on conflict do nothing returning id`);
     if(!added.rowCount) throw new AppError("CONFLICT","A change request is already open.");
-    await ctx.recordAudit({action:"DELIVERY_CHANGE_REQUESTED",entityType:"delivery_change",entityId:input.id,after:input});
+    const { destinationId: _destinationId, ...details } = input;
+    await ctx.recordAudit({action:"DELIVERY_CHANGE_REQUESTED",entityType:"delivery_change",entityId:input.id,after:details});
     await ctx.emitOutboxEvent({eventType:"SHIPMENT_CHANGED",aggregateType:"delivery_change",aggregateId:input.id,
       storefrontId:p.storefrontId,payload:{request:input.request},consumers:["storefront:"+p.storefrontId]});
     return {id:input.id};

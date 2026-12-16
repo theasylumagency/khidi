@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { catalogVersion, destinations, editZones, findDestinations, parseGel, previewCharge,
+import { catalogVersion, exportZonePlan, importZonePlan, destinations, editZones, findDestinations, parseGel, previewCharge,
   suggestedZone, zoneFor, type ZoneDraft } from "./zone-plan.ts";
 
 const plan: ZoneDraft = { revision:0, catalogVersion, fees:{near:500, standard:1200, difficult:2200}, overrides:{} };
@@ -7,7 +7,19 @@ const plan: ZoneDraft = { revision:0, catalogVersion, fees:{near:500, standard:1
 it("keeps the three bases distinct from similarly named settlements and isolates review rows", () => {
   expect(new Set(destinations.map(d=>d.id)).size).toBe(destinations.length);
   expect(destinations.filter(d=>suggestedZone(d)==="near").map(d=>d.id)).toEqual(["tbilisi","okami-kaspi","zestafoni"]);
-  expect(destinations.filter(d=>suggestedZone(d)==="difficult")).toHaveLength(9);
+  expect(destinations.filter(d=>d.reason==="highland" && suggestedZone(d)==="difficult")).toHaveLength(9);
+  expect(destinations.filter(d=>suggestedZone(d)==="difficult")).toHaveLength(1764);
+  expect(destinations.filter(d=>suggestedZone(d)==="standard")).toHaveLength(1925);
+  expect(destinations.filter(d=>!suggestedZone(d))).toHaveLength(41);
+  expect(destinations).toHaveLength(3733);
+  expect(new Set(destinations.map(d=>d.region)).size).toBe(11);
+  expect(new Set(destinations.map(d=>d.area)).size).toBe(64);
+  expect(destinations.filter(d=>d.codes?.length)).toHaveLength(83);
+  expect(findDestinations("3300").map(d=>d.id)).toEqual(expect.arrayContaining(["mtskheta","saguramo","natakhtari"]));
+  expect(findDestinations("0700 ოკამი").map(d=>d.id)).toEqual(["okami-akhalkalaki"]);
+  expect(findDestinations("2600 ოკამი").map(d=>d.id)).toEqual(["okami-kaspi"]);
+  expect(findDestinations("ბეღლევი ზესტაფონი")).toHaveLength(2);
+  expect(findDestinations("ბეღლევი ბოსლევი")).toHaveLength(1);
   expect(findDestinations("ოკამი").map(d=>d.id)).toEqual(["okami-kaspi","okami-akhalkalaki"]);
   expect(findDestinations("კასპი ოკამი").map(d=>d.id)).toEqual(["okami-kaspi"]);
   expect(findDestinations("4900").map(d=>d.id)).toEqual(["chokhatauri","bakhmaro"]);
@@ -49,4 +61,13 @@ it("accepts decimal GEL with a comma or point without rounding invalid inputs", 
   expect(parseGel("15.01")).toBe(1501);
   expect(parseGel("21474836.47")).toBe(2147483647);
   for (const value of ["", "-", "-1", "10.005", "10,0.1", "1e3", "21474836.48"]) expect(parseGel(value)).toBeNull();
+});
+
+it("imports only draft data onto the current revision and rejects unknown keys and obsolete catalogs",()=>{
+  const sample={...plan,revision:52,overrides:{mestia:"standard" as const}};
+  const text=exportZonePlan(sample);
+  expect(importZonePlan(text,plan)).toEqual({...sample,revision:plan.revision});
+  for(const patch of [{catalogVersion:"old"},{publish:true},{revision:10},{fees:{...plan.fees,near:-1}},
+    {overrides:{"retired":"difficult"}},{overrides:{constructor:"standard"}},{overrides:{mestia:"whatever"}}])
+    expect(()=>importZonePlan(JSON.stringify({...JSON.parse(text),...patch}),plan)).toThrow();
 });

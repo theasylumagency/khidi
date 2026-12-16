@@ -97,3 +97,16 @@
   .zplan .zp-card label input { min-height:36px; }
   .zplan .zp-status { gap:.2rem; }
 }
+.zp-live { background:#f4f8ef; border:1px solid #cbddc6; padding:1rem; border-radius:14px; }
+.zp-live small { margin:.25rem 0; }
+.zp-live summary { font-size:.83rem; font-weight:600; }
+.zp-live .zp-confirm { display:grid; grid-template-columns:auto 1fr; gap:.8rem; margin-top:1rem; }
+.zp-live .zp-change input { max-width:8rem; }
+.zp-foot { padding:.4rem 1rem; font-size:.81rem; }
+.zp-foot button { padding:.25rem .65rem; min-height:34px; }
+.zp-tools select { flex:1 1 12rem; }
+.zp-tools .zp-actions { flex-wrap:wrap; }
+.zp-tools .zp-actions button { overflow-wrap:anywhere; }
+.zplan .zp-status { gap:.4rem; }
+.zp-transfer { border-top:1px solid #dce5da; padding-top:.6rem; }
+.zp-transfer button { font-size:.76rem; min-height:34px; padding:.35rem .6rem; }
