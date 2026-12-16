@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./zone-plan": "./src/zone-plan.ts",
+    "./zone-drafts": "./src/zone-drafts.ts",
     "./delivery-finance": "./src/delivery-finance.ts",
     "./item-cancellation": "./src/item-cancellation.ts",
     "./delivery-changes": "./src/delivery-changes.ts",
