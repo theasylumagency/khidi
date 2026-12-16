@@ -1,4 +1,6 @@
+import { ZONE_LABELS } from "./zones.ts";
 export const SHIPMENT_LABELS = {
+  ...ZONE_LABELS,
   "shipment.refused":"მიმღებმა უარი თქვა",
   "shipment.road":"გზა მიუვალია",
   "shipment.other":"სხვა მიზეზი",

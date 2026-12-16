@@ -22,6 +22,7 @@ export default async function FulfillmentPage({searchParams}:{searchParams:Promi
   const remaining=await unallocatedItems(db);
   return <section className="inventory-workspace"><h1>{t("fulfillment.title")}</h1><p>{t("fulfillment.overview_hint")}</p>
     {p.role==="ADMIN" && <DeliveryTariffForm tariff={await readDeliveryTariff(db)}/>}
+    {p.role==="ADMIN" && <Link href="/fulfillment/zones">{t("zones.open")}</Link>}
     {settings && <PickupEditor stores={settings[0].map(s=>({id:s.id,name:s.name}))} points={await pickupPoints(db)}/>}
     <nav className="hub-actions"><Link href="/fulfillment">{t("fulfillment.all")}</Link>{" · "}<Link href="/fulfillment?status=ACTION_REQUIRED">{t("fulfillment.ACTION_REQUIRED")}</Link></nav>
     <TableScroll><table><thead><tr>{["order","store","status","payment","ship_by","confirmation"].map((k)=><th key={k}>{t(("fulfillment."+k) as TranslationKey)}</th>)}</tr></thead><tbody>{rows.map((r)=><tr key={r.id}>
