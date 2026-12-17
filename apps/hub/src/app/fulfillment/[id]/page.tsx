@@ -25,6 +25,14 @@ export default async function FulfillmentDetail({params}:{params:Promise<{id:str
   return <section className="inventory-workspace"><Link href="/fulfillment">{t("fulfillment.title")}</Link><h1>{r.storefrontOrderRef}</h1>
     <p>{detail.storeName} · {t(("fulfillment."+r.status) as TranslationKey)} · {t(detail.cardPaid?"fulfillment.card_paid":("fulfillment."+detail.paymentMethod) as TranslationKey)}</p>
     <p>{t("fulfillment.ship_by")}: {r.shipBy} · {t(("fulfillment."+r.deliveryMethod) as TranslationKey)}</p>
+    {r.deliveryMethod==="PICKUP" && <section>
+      <h2>{t("shipment.pickup_location")}</h2>
+      {detail.pickup ? <>
+        <p><strong>{detail.pickup.name}</strong>{!detail.pickup.active && <> · {t("shipment.pickup_inactive")}</>}</p>
+        <p>{t("shipment.addressLabel")} · {detail.pickup.address}</p>
+        <p>{t("shipment.hours")} · {detail.pickup.hours}</p>
+      </> : <p>{t("shipment.pickup_missing")}</p>}
+    </section>}
     {detail.expiresAt?<p>{t("fulfillment.expires")}: {date(detail.expiresAt)}</p>:null}
     {r.requiresReturnToShelf?<p role="status">{t("fulfillment.return_required")}</p>:null}
     {r.status==="HANDED_OVER"?<p>{t("fulfillment.closed_hint")}</p>:null}
