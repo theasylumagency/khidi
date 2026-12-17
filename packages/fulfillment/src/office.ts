@@ -6,12 +6,11 @@ import { workflowCommand } from "@khidi/reservations/internal";
 import { FULFILLMENT_CONFIGURATION_LOCK, readFrozenMode } from "../../reservations/src/mode.ts";
 import { AppError } from "@khidi/shared";
 import { z } from "zod";
-import type { PickupPoint } from "./delivery-tariff.ts";
 import { cancelFulfillment, markLostInStaging } from "./workflow.ts";
 type Staff={type:"USER";userId:string};
 
 // A retired point is still the original choice. Missing terms must not hide an order.
-type OfficePickup=Pick<PickupPoint,"name"|"address"|"hours">&{active:boolean};
+type OfficePickup={name:string;address:string;hours:string;active:boolean};
 const selectedPickup=sql<OfficePickup|null>`(
   select jsonb_build_object('name',p.name,'address',p.address,'hours',p.hours,'active',p.active)
   from order_delivery_terms terms join pickup_locations p on p.id=terms.pickup_id
