@@ -6,8 +6,21 @@ import { workflowCommand } from "@khidi/reservations/internal";
 import { FULFILLMENT_CONFIGURATION_LOCK, readFrozenMode } from "../../reservations/src/mode.ts";
 import { AppError } from "@khidi/shared";
 import { z } from "zod";
+import type { PickupPoint } from "./delivery-tariff.ts";
 import { cancelFulfillment, markLostInStaging } from "./workflow.ts";
 type Staff={type:"USER";userId:string};
+
+// A retired point is still the original choice. Missing terms must not hide an order.
+type OfficePickup=Pick<PickupPoint,"name"|"address"|"hours">&{active:boolean};
+const selectedPickup=sql<OfficePickup|null>`(
+  select jsonb_build_object('name',p.name,'address',p.address,'hours',p.hours,'active',p.active)
+  from order_delivery_terms terms join pickup_locations p on p.id=terms.pickup_id
+  where terms.reservation_id=${fulfillmentRequests.reservationId}
+    and ${fulfillmentRequests.deliveryMethod}='PICKUP'
+    and p.storefront_id=${fulfillmentRequests.storefrontId}
+    and p.storefront_id=${reservations.storefrontId}
+)`;
+
 export async function assertFulfillmentOfficeAccess(db:DbExecutor,p:Staff) {
   const [user]=await db.select().from(users).where(eq(users.id,p.userId));
   if(!user?.active || !["ADMIN","ORDER_MANAGER"].includes(user.role))throw new AppError("FORBIDDEN","Fulfillment office access required.");
@@ -18,6 +31,7 @@ export async function listFulfillmentOffice(db:DbExecutor,p:Staff,actionRequired
   const [mode,requests,expiry]=await Promise.all([
     readFrozenMode(db),
     db.select({id:fulfillmentRequests.id,orderRef:fulfillmentRequests.storefrontOrderRef,store:storefronts.name,paymentMethod:reservations.paymentMethod,cardPaid:sql<boolean>`${reservations.showcaseCardPaymentId} is not null`,status:fulfillmentRequests.status,shipBy:fulfillmentRequests.shipBy,
+      deliveryMethod:fulfillmentRequests.deliveryMethod,pickup:selectedPickup,
       requiresReturnToShelf:fulfillmentRequests.requiresReturnToShelf,createdAt:fulfillmentRequests.createdAt}).from(fulfillmentRequests).innerJoin(storefronts,eq(storefronts.id,fulfillmentRequests.storefrontId))
       .innerJoin(reservations,eq(reservations.id,fulfillmentRequests.reservationId))
       .where(actionRequired ? or(eq(fulfillmentRequests.status,"ACTION_REQUIRED"),eq(fulfillmentRequests.requiresReturnToShelf,true)) : undefined).orderBy(desc(fulfillmentRequests.createdAt)).limit(100),
@@ -30,7 +44,7 @@ export async function listFulfillmentOffice(db:DbExecutor,p:Staff,actionRequired
 }
 export async function getFulfillmentOfficeDetail(db:DbExecutor,p:Staff,id:string) {
   const user=await assertFulfillmentOfficeAccess(db,p);parseInput(z.string().max(36).uuid(),id);
-  const [record]=await db.select({request:fulfillmentRequests,reservation:reservations,storeName:storefronts.name}).from(fulfillmentRequests)
+  const [record]=await db.select({request:fulfillmentRequests,reservation:reservations,storeName:storefronts.name,pickup:selectedPickup}).from(fulfillmentRequests)
     .innerJoin(reservations,eq(reservations.id,fulfillmentRequests.reservationId)).innerJoin(storefronts,eq(storefronts.id,fulfillmentRequests.storefrontId)).where(eq(fulfillmentRequests.id,id));
   if(!record)throw new AppError("NOT_FOUND","Fulfillment request not found.");
   const [mode,lines,history,confirmations]=await Promise.all([readFrozenMode(db),
@@ -40,6 +54,7 @@ export async function getFulfillmentOfficeDetail(db:DbExecutor,p:Staff,id:string
     db.select().from(unitConfirmations).where(eq(unitConfirmations.fulfillmentRequestId,id)).orderBy(asc(unitConfirmations.createdAt),asc(unitConfirmations.id))]);
   const closed=["HANDED_OVER","CANCELLED"].includes(record.request.status),controlled=mode==="CONTROLLED_FULFILLMENT"&&record.reservation.fulfillmentMode==="CONTROLLED_FULFILLMENT";
   return {cardPaid:record.reservation.showcaseCardPaymentId!==null,request:record.request,storeName:record.storeName,paymentMethod:record.reservation.paymentMethod,
+    pickup:record.pickup,
     reservationStatus:record.reservation.status,expiresAt:record.reservation.status==="RESERVED" ? record.reservation.expiresAt : null,
     lines,history,confirmations,canCancel:controlled&&!closed,canMarkLost:controlled&&record.request.status!=="HANDED_OVER"&&["RESERVED","COMMITTED"].includes(record.reservation.status)&&user.role==="ADMIN"&&lines.some((l)=>l.picked-l.returned-l.lost-l.handedOver>0)};
 }
