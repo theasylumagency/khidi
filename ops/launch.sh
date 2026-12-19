@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Run from the release root on the host. No persistent changes without --apply.
-# Usage: bash ops/launch.sh <paired-domain> <admin-email> [--apply|--verify]
+# Usage: bash ops/launch.sh <paired-domain> <admin-email> [--apply|--routes|--verify]
 set -Eeuo pipefail
 umask 077
 domain=${1:?domain}
 export LAUNCH_ACTOR_EMAIL=${2:?admin}
 op=${3:---dry}
-[[ $domain =~ ^[a-z0-9][a-z0-9.-]+$ && ( $op == --dry || $op == --apply || $op == --verify ) ]]
+[[ $domain =~ ^[a-z0-9][a-z0-9.-]+$ && ( $op == --dry || $op == --apply || $op == --routes || $op == --verify ) ]]
 [[ -f ops/store-launch.mjs && -f ops/categories.sh ]]
 base="$HOME/khidi-deploy-checkpoints"
 mkdir -p "$base"
@@ -45,6 +45,12 @@ export LAUNCH_TARGET_JSON="$checkpoint/legacy.json"
 export LAUNCH_EXPECTED_JSON="$checkpoint/expected.json"
 store_sql rodo "select published from store_catalogs where store_id='rodo'" >"$LAUNCH_PRIMARY_JSON"
 store_sql "$target" "select source from store_catalogs where store_id='agrotrade'" >"$LAUNCH_TARGET_JSON"
+# systemd can set the primary store in a drop-in outside the app environment file.
+primary=$(store_sql rodo "select paired_store_key from store_catalogs where store_id='rodo'")
+[[ $primary =~ ^store-[0-9a-f]{20}$ && $primary != "$key" ]]
+[[ $(db_read "select count(*) from storefronts where active and key='$primary' and domain='rodo.ge'") == 1 ]]
+[[ -z ${KHIDI_SHOWCASE_STOREFRONT_KEY:-} || $primary == "$KHIDI_SHOWCASE_STOREFRONT_KEY" ]]
+export KHIDI_SHOWCASE_STOREFRONT_KEY=$primary
 refresh() {
   d exec "$app" node -e '
     fetch("http://127.0.0.1:3000/api/revalidate?tag=catalog",{method:"POST",headers:{authorization:"Bearer "+process.env.CRON_TOKEN},signal:AbortSignal.timeout(90000)})
@@ -82,6 +88,14 @@ PY
   stats "$target"
   echo STORE_LAUNCH_VERIFIED
 }
+if [[ $op == --routes ]]; then
+  [[ $(db_read "select count(*) from storefront_listings where enabled and storefront_id=(select id from storefronts where key='$key')") == 204 ]]
+  node --env-file="$config" -e 'if(!(process.env.KHIDI_ADDITIONAL_ORDER_STOREFRONTS||"").split(",").includes(process.argv[1]))process.exit(1)' "$key"
+  sudo -n python3 ops/store-routes.py "$primary" "$key" "$checkpoint"
+  sleep 2
+  verify
+  exit
+fi
 if [[ $op == --verify ]]; then verify; exit; fi
 run_plan() {
   node --env-file-if-exists=.env --env-file="$config" --import tsx ops/store-launch.mjs "$domain" "$@" >"$checkpoint/plan.out" 2>"$checkpoint/plan.err" || {
