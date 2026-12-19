@@ -3,6 +3,7 @@ import type { SVGProps } from "react";
 const paths: Record<string, string> = {
   overview: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   products: "m12 3 9 5v9l-9 5-9-5V8l9-5Z M3 8l9 5 9-5 M12 13v9 M7.5 5.5l9 5v4",
+  categories: "M8 3h8v6H8z M12 9v3 M5 15v-3h14v3 M2 15h6v6H2z M16 15h6v6h-6z",
   inventory: "M3 21V7l9-4 9 4v14 M7 21V11h10v10 M7 15h10 M7 19h10",
   prices: "M20 13 11 22 2 13V4h9l9 9Z M7 8h.01",
   tasks: "M8 4H5v17h14V4h-3 M8 3h8v4H8z M8 12l2 2 5-5 M8 18h7",

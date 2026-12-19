@@ -3,9 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
-import { t, type NavItem } from "@khidi/i18n";
+import { currentNavigationItem, t, type NavItem } from "@khidi/i18n";
 import { NotificationBadge } from "./notification-badge.tsx";
 import { HubIcon } from "./hub-icon.tsx";
+
+function inWorkspace(item: NavItem) {
+  return !item.adminOnly || item.key === "evidence" || item.key === "categories";
+}
 
 export function HubNavigation({
   items, userId, name, role, showSecurity, logout, diagnostics
@@ -22,9 +26,9 @@ export function HubNavigation({
   const toggle = useRef<HTMLButtonElement>(null);
   const [openPath, setOpenPath] = useState<string | null>(null);
   const expanded = openPath === pathname;
-  const current = items.find(({ href }) => pathname === href || pathname.startsWith(href + "/"));
-  const work = items.filter((item) => !item.adminOnly || item.key === "evidence");
-  const settings = items.filter((item) => item.adminOnly && item.key !== "evidence");
+  const current = currentNavigationItem(items, pathname);
+  const work = items.filter(inWorkspace);
+  const settings = items.filter(item => !inWorkspace(item));
   const closeMenu = () => setOpenPath(null);
 
   function renderItem(item: NavItem) {
