@@ -1,13 +1,14 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createServer } from "node:http";
 import { and, eq } from "drizzle-orm";
-import { auditLogs, outboxDeliveries, outboxEvents, storefrontListings, webhookDeliveries, webhookMessages } from "@khidi/db";
+import { auditLogs, outboxDeliveries, outboxEvents, storefrontApiKeys, storefrontListings, webhookDeliveries, webhookMessages } from "@khidi/db";
 import { withDomainTransaction } from "@khidi/domain";
 import { createUuidV7 } from "@khidi/shared";
 import { webhookSignature } from "@khidi/shared/webhook-signature";
 import { setFulfillmentMode } from "../../reservations/src/index.ts";
 import { reserveOrder } from "../../fulfillment/src/index.ts";
 import { reservationFixture } from "../../reservations/src/reservation.test-fixture.ts";
+import { projectWebhook } from "./webhook-projection.ts";
 import { configureStorefrontWebhook, dispatchStorefrontWebhooks, fanoutStorefrontEvents, retryWebhook, sendWebhook, verifyWebhookSignature, webhookUrl } from "./webhooks.ts";
 afterEach(()=>vi.unstubAllEnvs());
 it("pins a hostname lookup with Node's address-family selection and never follows redirects",async()=>{
@@ -80,4 +81,32 @@ it("delivers one event to two storefronts independently when one receiver fails"
   await dispatchStorefrontWebhooks(f.db,{onlyDeliveryId:deliveryIds[1],transport:async(_url,body)=>{expect(JSON.stringify(JSON.parse(body).data.products)).not.toContain(f.sku.internalSku);expect(JSON.parse(body).data.products.every((p:{unpublished?:boolean})=>p.unpublished)).toBe(true);return {status:204,durationMs:1};}});
   const rows=await f.db.query.outboxDeliveries.findMany({where:(d,{inArray})=>inArray(d.id,deliveryIds)});
   expect(rows.find((d)=>d.id===deliveryIds[0])!.status).toBe("DEAD_LETTER");expect(rows.find((d)=>d.id===deliveryIds[1])!.status).toBe("DELIVERED");
+});
+
+it("invalidates category snapshots once for each connected store without forwarding assignments", async () => {
+  const f = await fixture(), other = f.stores[1]!;
+  await configureStorefrontWebhook(f.db, f.actor, createUuidV7(), {
+    storefrontId: other.id, url: "http://127.0.0.1:3909/second"
+  });
+  const keyId = createUuidV7();
+  await f.db.insert(storefrontApiKeys).values({
+    id: keyId, storefrontId: other.id, name: "category test", keyPrefix: "cat", keyHash: createUuidV7()
+  });
+  const { eventId } = await withDomainTransaction(f.db, f.actor, ctx => ctx.emitOutboxEvent({
+    eventType: "PRODUCT_UPDATED", aggregateType: "category", aggregateId: createUuidV7(),
+    payload: { action: "assign", private: "internal memo", skuId: f.sku.id }, consumers: ["publishing"]
+  }));
+  const [event] = await f.db.select().from(outboxEvents).where(eq(outboxEvents.id, eventId));
+  expect(await fanoutStorefrontEvents(f.db, eventId)).toBe(1);
+  expect(await fanoutStorefrontEvents(f.db, eventId)).toBe(0);
+  const deliveries = await f.db.select().from(outboxDeliveries).where(eq(outboxDeliveries.outboxEventId, eventId));
+  for (const store of [f.store, other]) {
+    expect(deliveries.filter(d => d.consumer === "storefront:" + store.id)).toHaveLength(1);
+    const envelope = await projectWebhook(f.db, event!, store.id);
+    expect(envelope?.data).toEqual({ refresh: true });
+    expect(JSON.stringify(envelope)).not.toContain(f.sku.id);
+  }
+  await f.db.update(storefrontApiKeys).set({ active: false, revokedAt: new Date() }).where(eq(storefrontApiKeys.id, keyId));
+  expect(await projectWebhook(f.db, event!, other.id)).toBeNull();
+  expect((await projectWebhook(f.db, event!, f.store.id))?.data).toEqual({ refresh: true });
 });

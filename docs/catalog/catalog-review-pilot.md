@@ -232,7 +232,7 @@ changed; the product becomes orderable again when a later review marks it availa
 
 ### 2026-12-19 — cultivator names and fitment candidates
 
-- Owner decision: every „მინი მოტობლოკი“ is called „კულტივატორი“ (ADR-025 amendment, migration 0091).
+- Owner decision: every „მინი მოტობლოკი“ is called „კულტივატორი“ (ADR-025 amendment, migration 0094).
 - Fitment editor (ADR-024): a part with a reviewed tyre size or engine now lists the models with the
   same tyre size or engine as candidates (labelled, unchecked); „ყველა მოდელის ჩვენება“ shows every
   model. A candidate becomes a link only when the reviewer checks it.

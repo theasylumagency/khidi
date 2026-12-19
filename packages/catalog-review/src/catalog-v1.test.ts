@@ -110,7 +110,7 @@ it("syncs only submitted, confirmed fields to the mapped SKU and preserves canon
         expect(amended?.approved_fields.name).toEqual(["კულტივატორი X"]);
         // A field the submission left to the source gets the decided value.
         expect(amended?.approved_fields.description).toEqual(["აღწერა წყაროს ნაცვლად"]);
-        // Migration 0091 relies on both rules below.
+        // Migration 0094 relies on both rules below.
         await tx.execute(sql`RESET ROLE`);
         await tx.execute(sql`INSERT INTO catalog_feedback_line_transfers(id,entry_id,seq,field,match,line,position,kind,note) VALUES
           (${uuid()},${laterId},8,'facts','ზეთი',NULL,'end','CORRECTION','test')`);

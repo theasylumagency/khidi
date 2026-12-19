@@ -1,0 +1,78 @@
+.cat-work { overflow-wrap: anywhere; }
+.cat-work .k-btn { white-space: normal; min-height: 42px; }
+.cat-work :is(.k-field, .k-input, .k-select) { min-width: 0; }
+.cat-work :is(.k-input, .k-select) { width: 100%; }
+.cat-back { display: inline-block; font-size: .82rem; margin-bottom: .25rem; text-decoration: none; }
+.cat-back:hover { text-decoration: underline; }
+.cat-notice { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; justify-content: space-between; }
+.cat-layout {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(16rem, 31%) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+.cat-layout[aria-busy="true"] { cursor: progress; }
+.cat-layout .cat-sidebar { padding: 1rem; min-width: 0; }
+.cat-sidebar:disabled .cat-tree { opacity: .65; }
+.cat-work .cat-sidebar h2 { margin: 0; }
+.cat-tree { max-height: 58dvh; overflow: auto; display: grid; align-content: start; gap: .25rem; }
+.cat-node {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+  text-align: left;
+  padding: .6rem .68rem;
+  border: 0;
+  border-radius: .55rem;
+  min-height: 46px;
+  color: var(--hub-ink);
+  font-size: .84rem;
+  font-weight: 580;
+  background: transparent;
+}
+.cat-node > span { display: flex; align-items: center; gap: .44rem; }
+.cat-node svg { flex: none; }
+.cat-node b { font-size: .8rem; font-variant-numeric: tabular-nums; }
+.cat-node:hover:not(:disabled) { background: var(--hub-wash); }
+.cat-node[aria-pressed="true"], .cat-node[aria-pressed="true"]:hover { background: var(--hub-forest); color: white; }
+.cat-node[aria-pressed="true"] b { color: var(--hub-lime); }
+.cat-node:focus-visible { outline-offset: -3px; }
+.cat-archive { margin-top: 1rem; padding-top: .6rem; border-top: 1px solid var(--hub-line); }
+.cat-archive summary { padding: .35rem; font-weight: 650; font-size: .86rem; cursor: pointer; }
+.cat-archive > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem; font-size: .84rem; padding-block: .4rem; }
+.cat-tools { padding-bottom: 1rem; margin-bottom: 1rem; border-bottom: 1px solid var(--hub-line); }
+.cat-tools .k-muted { flex-basis: 100%; }
+.cat-selection { background: var(--hub-wash); border-radius: .75rem; padding: .5rem .75rem .75rem; }
+.cat-selection .k-actions { justify-content: space-between; font-size: .86rem; }
+.cat-editor, .cat-products { display: grid; gap: .9rem; }
+.cat-placement, .cat-destination, .cat-search { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) auto; gap: .65rem; }
+.cat-placement { grid-template-columns: minmax(0, 1fr) 8rem; }
+.cat-search .k-muted { font-variant-numeric: tabular-nums; }
+.cat-products .cat-list { max-height: 55dvh; min-width: 0; }
+.cat-list .k-table { table-layout: fixed; }
+.cat-list .k-table :is(th, td):nth-child(2) { width: 55%; }
+.cat-list .k-table :is(th, td):first-child { text-align: center; width: 2.8rem; padding-inline: .4rem; }
+.cat-list input[type="checkbox"] { margin: 0; width: 1.2rem; height: 1.2rem; vertical-align: middle; cursor: pointer; }
+.cat-list .k-table tr[data-selected="true"] { background: var(--hub-wash); }
+.cat-list label { display: block; font-weight: 610; cursor: pointer; }
+.cat-list small { display: block; color: var(--hub-muted); font-weight: normal; }
+.cat-list .k-table td:last-child { font-size: .8rem; }
+@media (max-width: 1100px) {
+  .cat-layout { grid-template-columns: minmax(0, 1fr); }
+  .cat-tree { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); max-height: 32dvh; }
+  .cat-node { border: 1px solid var(--hub-line); }
+  .cat-sidebar:disabled { display: none; }
+}
+@media (max-width: 660px) {
+  .cat-work :is(.k-input, .k-select) { font-size: 1rem; min-height: 44px; }
+  .cat-work .k-btn { min-height: 44px; }
+  .cat-work .k-card { padding: .8rem; }
+  .cat-destination, .cat-placement, .cat-search, .cat-tree { grid-template-columns: minmax(0, 1fr); }
+  .cat-list .k-table :is(td, th) { padding: .6rem .3rem; font-size: .79rem; white-space: normal; }
+  .cat-list .k-table :is(td, th):nth-child(2) { width: 48%; }
+  .cat-list .k-table :is(td, th):first-child { width: 2.3rem; }
+  .cat-list .k-table td:last-child { font-size: .75rem; }
+  .cat-tools .k-btn { flex-grow: 1; }
+}

@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 import { connectMigratorDatabase, outboxEvents, outboxDeliveries } from "@khidi/db";
 import { eq } from "drizzle-orm";
 import { withDomainTransaction } from "@khidi/domain";
+import { readCategoryWorkspace, saveCategoryChange, type CategoryChange } from "@khidi/products";
 import { fanoutStorefrontEvents } from "./webhooks.ts";
 import { projectWebhook } from "./webhook-projection.ts";
 import { createUuidV7 } from "@khidi/shared";
@@ -168,6 +169,63 @@ it("exports a stable catalog v1 with only published own-store fields and prices"
         const ownCatalog=await storefrontHybridShowcase(tx,additional.key);
         expect(ownCatalog.products.map(p=>p.id)).not.toContain(nativeId);
         vi.stubEnv("KHIDI_ADDITIONAL_ORDER_STOREFRONTS","");
+        // Both feeds keep the old paths on deployment. Only an explicit, per-SKU category
+        // assignment can override a historic product-type mapping.
+        const rollbackMove = new Error("rollback category fixture");
+        await expect(tx.transaction(async moved => {
+          const initial = await storefrontShowcase(moved, f.store.key);
+          expect(initial.categories).toEqual(metadata.categories);
+          const workspace = () => readCategoryWorkspace(moved, f.actor);
+          const change = (input: CategoryChange) => saveCategoryChange(moved, f.actor, createUuidV7(), input);
+          const start = await workspace();
+          const parentId = start.categories.find(c => c.key === baseline.category)!.id;
+          const { body: { categoryId: childId } } = await change({ action: "create", parentId, sortOrder: 2,
+            nameKa: "მცირე ტექნიკა", revision: start.revision });
+          const created = await workspace();
+          const childKey = created.categories.find(c => c.id === childId)!.key;
+          await moved.execute(sql`UPDATE skus SET category_id=${childId} WHERE id=${f.sku.id}`);
+          expect((await storefrontCatalogV1(moved, f.store.id)).products.map(p => p.id)).not.toContain(baseline.id);
+          expect((await storefrontShowcase(moved, f.store.key)).products[0]?.category).toBe(baseline.category);
+          await moved.execute(sql`UPDATE skus SET category_id=${parentId} WHERE id=${f.sku.id}`);
+          await change({ action: "assign", id: childId, skuIds: [f.sku.id, native.sku.id], revision: created.revision });
+          const canonical = await storefrontCatalogV1(moved, f.store.id);
+          expect(canonical.products).toEqual(catalog.products.map(p => ({ ...p, category: childKey })));
+          expect(canonical.product_types).toEqual(catalog.product_types);
+          expect(canonical.categories.find(c => c.id === childKey)).toEqual({
+            id: childKey, name: "მცირე ტექნიკა", parent_id: "AGRI_MACHINERY", position: 2,
+            product_types: ["MOTOBLOCK", "GENERATOR"]
+          });
+          expect((await storefrontCatalogV1(moved, additional.id)).categories.find(c => c.id === childKey)?.product_types)
+            .toEqual([]);
+          const legacy = await storefrontShowcase(moved, f.store.key);
+          expect(legacy.categories).toEqual([metadata.categories[0], {
+            id: childKey, name: "მცირე ტექნიკა", parent_id: "AGRI_MACHINERY", position: 2,
+            product_types: ["MOTOBLOCK"]
+          }]);
+          expect(legacy.products).toEqual(initial.products.map(p => p.id === baseline.id ? { ...p, category: childKey } : p));
+          const hybrid = await storefrontHybridShowcase(moved, f.store.key);
+          expect(hybrid.products).toEqual(legacy.products);
+          expect(hybrid.categories.find(c => c.id === childKey)?.product_types).toEqual(["MOTOBLOCK"]);
+          expect(JSON.stringify(hybrid)).not.toContain(childId);
+          expect(await readCanonicalPhoto(moved, f.store.id, nativeId, nativeDigest, {
+            readPrivate: async () => nativeBytes
+          })).toEqual(nativeBytes);
+          await change({ action: "edit", id: childId, nameKa: "მცირე დანადგარები", parentId, sortOrder: 2,
+            revision: (await workspace()).revision });
+          const renamed = await storefrontShowcase(moved, f.store.key);
+          expect(renamed.categories.find(c => c.id === childKey)?.name).toBe("მცირე დანადგარები");
+          expect(Date.parse(renamed.generated_at)).toBeGreaterThan(Date.parse(initial.generated_at));
+          for (const skuId of [f.sku.id, native.sku.id]) {
+            const id = start.products.find(p => p.id === skuId)!.categoryId;
+            await change({ action: "assign", id, skuIds: [skuId], revision: (await workspace()).revision });
+          }
+          await change({ action: "archive", id: childId, revision: (await workspace()).revision });
+          const archived = await storefrontShowcase(moved, f.store.key);
+          expect(archived.categories).toEqual(initial.categories);
+          expect(archived.products).toEqual(initial.products);
+          expect(Date.parse(archived.generated_at)).toBeGreaterThan(Date.parse(renamed.generated_at));
+          throw rollbackMove;
+        })).rejects.toBe(rollbackMove);
         const rollbackHybrid = new Error("rollback hybrid fixture");
         await expect(tx.transaction(async hybridTx=>{
           const nativePlan={action:"activate_canonical" as const,productId:nativeId,gallery:["canonical/"+nativeDigest+".webp"]};

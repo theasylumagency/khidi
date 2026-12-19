@@ -1,6 +1,6 @@
 # Transferred review answers (ADR-025, 2026-12-09)
 
-Owner-approved list applied by migration 0090. `ANSWER` is the reviewer's answer in her words;
+Owner-approved list applied by migration 0093. `ANSWER` is the reviewer's answer in her words;
 `CORRECTION` repairs an evident slip in her own edit. „ჩაანაცვლებს“ names the line label that is replaced.
 
 | WP | ველი | სტრიქონი | ჩაანაცვლებს | სახე |

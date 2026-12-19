@@ -173,9 +173,9 @@ FROM (VALUES
 JOIN catalog_legacy_products p ON p.wordpress_id = v.wp
 JOIN catalog_feedback_entries e ON e.product_id = p.id AND e.revision = v.rev AND e.submitted;
 
-INSERT INTO audit_logs (id, action, entity_type, entity_id, after_json, reason)
+INSERT INTO audit_logs (id, action, entity_type, entity_id, after_json, reason, correlation_id)
 SELECT (lpad(to_hex(floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint), 12, '0') || '7' || substr(replace(gen_random_uuid()::text, '-', ''), 14))::uuid, 'CATALOG_FEEDBACK_TRANSFERRED', 'catalog_feedback_entry', entry_id::text,
-       jsonb_build_object('lines', count(*)), 'Owner decision 2026-12-09 (ADR-025)'
+       jsonb_build_object('lines', count(*)), 'Owner decision 2026-12-09 (ADR-025)', entry_id::text
 FROM catalog_feedback_line_transfers GROUP BY entry_id;
 
 -- Tell the paired store that these products changed (same signal as a new submission).
