@@ -31,6 +31,14 @@ export const NAVIGATION_ITEMS: readonly NavItem[] = [
     allowedRoles: ["ADMIN", "OPERATOR", "STOCK_MANAGER"]
   },
   {
+    key: "categories",
+    href: "/products/categories",
+    labelKa: "კატეგორიები",
+    labelEn: "Categories",
+    adminOnly: true,
+    allowedRoles: ["ADMIN"]
+  },
+  {
     key: "inventory",
     href: "/inventory",
     labelKa: "მარაგი",
@@ -122,6 +130,18 @@ export const NAVIGATION_ITEMS: readonly NavItem[] = [
     allowedRoles: ["ADMIN", "STOCK_MANAGER"]
   }
 ] as const;
+
+/** A nested workspace takes precedence over its parent, regardless of menu order. */
+export function currentNavigationItem(items: readonly NavItem[], pathname: string): NavItem | undefined {
+  let current: NavItem | undefined;
+  for (const item of items) {
+    if (pathname === item.href) return item;
+    if (pathname.startsWith(item.href + "/") && (!current || item.href.length > current.href.length)) {
+      current = item;
+    }
+  }
+  return current;
+}
 
 export function getNavigationForRole(role: UserRole, permissions: readonly GranularPermission[] = []): NavItem[] {
   return NAVIGATION_ITEMS.filter((item) => item.key==="reports" ? role==="ADMIN"||role!=="WAREHOUSE"&&permissions.includes("reports.view") :
