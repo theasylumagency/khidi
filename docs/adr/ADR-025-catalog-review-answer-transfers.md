@@ -43,3 +43,21 @@ inserted.
 - A transfer replaces a line by label, removes one, prepends or appends once, in order.
 - Transfers of an earlier submission do not apply once a later submission exists.
 - The paired store receives a refresh signal for each amended entry.
+
+## Amendment 2026-12-19 — owner-decided names (cultivators)
+
+The reviewer said that the products sold as „მინი მოტობლოკი“ are cultivators. The owner decided
+(2026-12-19) to rename all of them. Transfers therefore also accept `name` and `description`:
+
+- the whole value is replaced, and only while it still equals `match`; a value the reviewer has
+  changed since is left alone;
+- when the submission left the field to the source (no confirmed value), the owner-decided value is
+  set, because the store shows the source value there;
+- the rule of the main decision holds: the transfer belongs to one submission and a later review
+  supersedes it.
+
+`0091_catalog_cultivator_names.sql` renames WordPress IDs 8425, 8760, 8763, 8766, 8770, 8773, 8777
+from „მინი მოტობლოკი …“ to „კულტივატორი …“ (model part unchanged) and, where a confirmed
+description says „მინი მოტობლოკი (კულტივატორი)“ or „მინი მოტობლოკი“, replaces it with
+„კულტივატორი“. URLs (slugs) and store categories do not change; a separate cultivator category is
+the owner's decision. Each amended entry gets an audit row and a store refresh signal.

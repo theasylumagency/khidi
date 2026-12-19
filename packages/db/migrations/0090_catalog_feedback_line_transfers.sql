@@ -5,29 +5,40 @@ CREATE TABLE catalog_feedback_line_transfers (
   id uuid PRIMARY KEY,
   entry_id uuid NOT NULL REFERENCES catalog_feedback_entries(id) ON DELETE RESTRICT,
   seq integer NOT NULL CHECK (seq > 0),
-  field text NOT NULL CHECK (field IN ('facts', 'kit')),
-  match text CHECK (match IS NULL OR length(btrim(match)) BETWEEN 1 AND 120),
-  line text CHECK (line IS NULL OR length(btrim(line)) BETWEEN 1 AND 300),
+  field text NOT NULL CHECK (field IN ('facts', 'kit', 'name', 'description')),
+  match text CHECK (match IS NULL OR length(btrim(match)) BETWEEN 1 AND 4000),
+  line text CHECK (line IS NULL OR length(btrim(line)) BETWEEN 1 AND 4000),
   position text NOT NULL DEFAULT 'end' CHECK (position IN ('start', 'end')),
   kind text NOT NULL CHECK (kind IN ('ANSWER', 'CORRECTION')),
   note text NOT NULL CHECK (length(btrim(note)) > 0),
   created_at timestamptz NOT NULL DEFAULT now(),
   CHECK (line IS NOT NULL OR match IS NOT NULL),
+  -- Lines are short; a name or description is replaced whole, and only while it still equals `match`.
+  CHECK (field IN ('name', 'description') OR ((match IS NULL OR length(match) <= 120) AND (line IS NULL OR length(line) <= 300))),
+  CHECK (field IN ('facts', 'kit') OR (match IS NOT NULL AND line IS NOT NULL)),
   UNIQUE (entry_id, seq)
 );
 GRANT SELECT ON catalog_feedback_line_transfers TO hub_app;
 SELECT enforce_append_only_table('catalog_feedback_line_transfers');
 
--- Apply an entry's transfers in order: a line whose label (text before the first colon) equals
--- `match` is replaced, or removed when `line` is NULL; otherwise `line` is added once at its position.
+-- Apply an entry's transfers in order. Facts and kit: a line whose label (text before the first
+-- colon) equals `match` is replaced, or removed when `line` is NULL; otherwise `line` is added once
+-- at its position. Name and description: the whole value is replaced while it still equals `match`;
+-- when the submission left the field to the source, the owner-decided value is set.
 CREATE FUNCTION catalog_apply_line_transfers(fields jsonb, entry uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE AS $$
 DECLARE t record; arr jsonb; found integer;
 BEGIN
   IF entry IS NULL THEN RETURN fields; END IF;
   FOR t IN SELECT * FROM catalog_feedback_line_transfers WHERE entry_id = entry ORDER BY seq LOOP
-    CONTINUE WHEN NOT (fields ? t.field) OR jsonb_typeof(fields -> t.field) <> 'array';
     arr := fields -> t.field; found := NULL;
+    IF t.field IN ('name', 'description') THEN
+      IF arr IS NULL OR (jsonb_typeof(arr) = 'array' AND jsonb_array_length(arr) = 1 AND arr ->> 0 = t.match) THEN
+        fields := jsonb_set(fields, ARRAY[t.field], jsonb_build_array(t.line));
+      END IF;
+      CONTINUE;
+    END IF;
+    CONTINUE WHEN arr IS NULL OR jsonb_typeof(arr) <> 'array';
     IF t.match IS NOT NULL THEN
       SELECT min(o - 1) INTO found FROM jsonb_array_elements_text(arr) WITH ORDINALITY e(v, o)
       WHERE btrim(split_part(v, ':', 1)) = t.match;
