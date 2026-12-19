@@ -1,6 +1,6 @@
-# ADR-025 · Editable delivery zones by settlement
+# ADR-027 · Editable delivery zones by settlement
 
-**Proposed for activation · 16 December 2026.** The owner requested automatic selection of three adjustable fees, an editable starting scheme and end-to-end integration. Customer-facing coverage, actual route difficulty, prices and production activation still require confirmation. Migrations alone leave the current tariff in effect.
+**Rollout approved on 19 December 2026. Zonal tariff activation is still proposed.** The owner requested automatic selection of three adjustable fees, an editable starting scheme and end-to-end integration. Customer-facing coverage, actual route difficulty, prices and production activation still require confirmation. Migrations alone leave the current tariff in effect.
 
 ## What the customer pays
 
@@ -44,7 +44,7 @@ Publishing is a separate authenticated command. Require the latest saved plan, t
 
 ## Shop contract and release order
 
-1. Apply migrations 0090 and 0091 before using this Hub build. Keep the current flat tariff. Deploy compatible builds of each storefront before flipping the tariff. Verify the separate preview branch, its stock connection and order permissions. Offline catalog previews do not enable checkout.
+1. Apply reserved migrations 0090 and 0091 by name before using this Hub build. Older servers may already have 0092 through 0094. Keep those migrations intact. Keep the current flat tariff. Deploy compatible builds of each storefront before flipping the tariff. Verify the separate preview branch, its stock connection and order permissions. Offline catalog previews do not enable checkout.
 2. Authenticated GET on the showcase resource with delivery=tariff returns revision, thresholdMinor and store-scoped pickupPoints. Flat mode returns feeMinor. Zonal mode omits that field and returns zonal with catalogVersion and three fees. An old parser must fail closed. GET with delivery=destinations and revision=N returns only the currently published directory and its revision. A stale request conflicts. Cache solely by store, binding, revision and catalog version.
 3. Recalculate at checkout and at reservation. Send the exact tariff revision, feeMinor and destinationId for a delivery or pickupId for collection. The Hub rejects missing or stale zonal data, unknown destinations, cross-store pickup and adjusted prices. Freeze the actual amount and base zone rate. Payment retries and order documents retain the accepted amount.
 4. Rehearse in an isolated environment. Test both homonyms, a shared code, discounts, heavy items, 299.99 versus 300, pickup, address corrections, changed cart contents, unavailable service, duplicate submissions and bank recovery. Confirm both stores actually run compatible checkouts. Do not publish sample overrides or change prices to test a live payment.

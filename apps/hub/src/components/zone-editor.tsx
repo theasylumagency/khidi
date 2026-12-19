@@ -104,7 +104,7 @@ export function ZonePlanner({initial, thresholdMinor, status, persist, offline =
     anchor.click();
     window.setTimeout(()=>URL.revokeObjectURL(url),10000);
   }
-  async function loadPlan(source:File) {
+  async function loadPlan(source:Blob) {
     try {
       if (source.size>131072) throw new Error();
       const imported=importZonePlan(await source.text(),saved);
@@ -161,6 +161,22 @@ export function ZonePlanner({initial, thresholdMinor, status, persist, offline =
     </div>
     {status && <PublicationPanel status={status} saved={saved} dirty={invalid||count>0}
       unresolved={remaining} review={()=>{setArea("");setRegion("");setQuery("");chooseFilter("review");}}/>}
+    {!offline && <details className="zp-paste">
+      <summary>{t("zones.paste")}</summary>
+      <form onSubmit={event=>{
+        event.preventDefault();
+        const value=new FormData(event.currentTarget).get("json");
+        if (typeof value!=="string" || !value.trim()) return;
+        void loadPlan(new Blob([value]));
+        event.currentTarget.reset();
+        event.currentTarget.closest("details")?.removeAttribute("open");
+      }}>
+        <label>{t("zones.pastePrompt")}
+          <textarea name="json" spellCheck={false} rows={4} required maxLength={131072} />
+        </label>
+        <button type="submit">{t("zones.compare")}</button>
+      </form>
+    </details>}
     <div className="zp-cards">
       {zones.map(z=><div className="zp-card" key={z} data-zone={z} data-active={filter===z}>
         <button aria-pressed={filter===z} onClick={()=>chooseFilter(filter===z?"all":z)}>

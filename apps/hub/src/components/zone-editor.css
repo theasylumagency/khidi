@@ -110,3 +110,9 @@
 .zplan .zp-status { gap:.4rem; }
 .zp-transfer { border-top:1px solid #dce5da; padding-top:.6rem; }
 .zp-transfer button { font-size:.76rem; min-height:34px; padding:.35rem .6rem; }
+
+.zp-paste { font-size:.82rem; color:#345746; }
+.zp-paste summary { width:fit-content; font-weight:600; }
+.zp-paste form { display:grid; gap:.5rem; margin-top:.65rem; }
+.zp-paste textarea { display:block; width:100%; margin-top:.3rem; border:1px solid #afc7bb; padding:.7rem; border-radius:9px; font:13px monospace; }
+.zp-paste button { justify-self:start; }

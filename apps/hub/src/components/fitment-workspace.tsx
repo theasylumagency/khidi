@@ -74,12 +74,17 @@ export function FitmentEditor({
     }
     void save([{ sku: row.sku, version: row.version, state, facts: input.data, reviewNote: state === "deferred" || state === "partial" ? reviewNote.trim() : "" }]);
   };
+  const [showAll, setShowAll] = useState(false);
+  // ADR-024: a reviewed equal tyre size or engine code makes a model a candidate to check, never a link.
+  const sameSize = (m: FitRow) =>
+    (Boolean(facts.tire) && [m.facts.tire, m.facts.frontTire, m.facts.rearTire].includes(facts.tire)) ||
+    (Boolean(facts.engine) && m.facts.engine === facts.engine);
   const matches = models.filter((m) =>
     [m.name, m.code].some((x) => x.toLowerCase().includes(search.trim().toLowerCase())),
   );
-  const choices = matches.filter(
-    (m) => search.trim() || facts.targets.includes(m.sku) || row.suggestedTargets.includes(m.sku),
-  );
+  const choices = matches
+    .filter((m) => search.trim() || showAll || facts.targets.includes(m.sku) || row.suggestedTargets.includes(m.sku) || sameSize(m))
+    .sort((a, b) => Number(sameSize(b)) - Number(sameSize(a)));
   return (
     <fieldset className="fit-editor" disabled={busy}>
       <legend>{row.name}</legend>
@@ -143,9 +148,13 @@ export function FitmentEditor({
                 />
                 {m.name} · {m.code}
                 {row.suggestedTargets.includes(m.sku) && <small>{t("fit.proposal")}</small>}
+                {sameSize(m) && <small>{t(facts.tire && [m.facts.tire, m.facts.frontTire, m.facts.rearTire].includes(facts.tire) ? "fit.sameTire" : "fit.sameEngine")}</small>}
               </label>
             ))}
           </div>
+          {!search.trim() && (
+            <button type="button" onClick={() => setShowAll(!showAll)}>{t(showAll ? "fit.showMatching" : "fit.showAllModels")}</button>
+          )}
         </div>
       )}
       <details className="fit-review-note" open={row.reviewNote ? true : undefined}>

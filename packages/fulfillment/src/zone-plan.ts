@@ -2,7 +2,7 @@ import directory from "./zone-directory.json" with {type:"json"};
 import uplands from "./zone-uplands.json" with {type:"json"};
 import postal from "./zone-postcodes.json" with {type:"json"};
 
-/** Bump the version on ANY change to sources, ordering or suggestions (ADR-025). */
+/** Bump the version on ANY change to sources, ordering or suggestions (ADR-027). */
 export const catalogVersion = "ge-2026-12-16.2";
 export const zones = ["near", "standard", "difficult"] as const;
 export type Zone = typeof zones[number];
@@ -21,7 +21,7 @@ type Evidence = {
 } & ({reason:"warehouse" | "scheduled" | "highland" | "mountain" | "baseline"} |
      {reason:"review"; check:"localRoute" | "access" | "homonym" | "shared" | "mismatch"});
 
-/** Stable private keys, not postal codes or courier IDs. See ADR-025 for sources. */
+/** Stable private keys, not postal codes or courier IDs. See ADR-027 for sources. */
 const routes: readonly Evidence[] = [
   {id:"tbilisi", name:"თბილისი", area:"თბილისი", reason:"warehouse"},
   {id:"okami-kaspi", name:"ოკამი", area:"კასპი", reason:"warehouse"},

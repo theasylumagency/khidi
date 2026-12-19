@@ -27,7 +27,11 @@ export default async function FulfillmentPage({searchParams}:{searchParams:Promi
     {settings && <PickupEditor stores={settings[0].map(s=>({id:s.id,name:s.name}))} points={await pickupPoints(db)}/>}
     <nav className="hub-actions"><Link href="/fulfillment">{t("fulfillment.all")}</Link>{" · "}<Link href="/fulfillment?status=ACTION_REQUIRED">{t("fulfillment.ACTION_REQUIRED")}</Link></nav>
     <TableScroll><table><thead><tr>{["order","store","status","payment","ship_by","confirmation"].map((k)=><th key={k}>{t(("fulfillment."+k) as TranslationKey)}</th>)}</tr></thead><tbody>{rows.map((r)=><tr key={r.id}>
-      <td><Link href={"/fulfillment/"+r.id}>{r.orderRef}</Link></td><td>{r.store}</td><td>{t(("fulfillment."+r.status) as TranslationKey)}{r.requiresReturnToShelf?<p>{t("fulfillment.return_required")}</p>:null}</td><td>{t(r.cardPaid?"fulfillment.card_paid":("fulfillment."+r.paymentMethod) as TranslationKey)}</td><td>{r.shipBy}</td><td>{r.confirmation?t(("fulfillment."+r.confirmation) as TranslationKey):"—"}</td>
+      <td><Link href={"/fulfillment/"+r.id}>{r.orderRef}</Link></td>
+      <td>{r.store}{r.deliveryMethod==="PICKUP" && <div>{r.pickup
+        ? <>{t("fulfillment.PICKUP")} · {r.pickup.name}{!r.pickup.active && <> · {t("shipment.pickup_inactive")}</>}</>
+        : t("shipment.pickup_missing")}</div>}</td>
+      <td>{t(("fulfillment."+r.status) as TranslationKey)}{r.requiresReturnToShelf?<p>{t("fulfillment.return_required")}</p>:null}</td><td>{t(r.cardPaid?"fulfillment.card_paid":("fulfillment."+r.paymentMethod) as TranslationKey)}</td><td>{r.shipBy}</td><td>{r.confirmation?t(("fulfillment."+r.confirmation) as TranslationKey):"—"}</td>
     </tr>)}</tbody></table></TableScroll>{!rows.length?<p className="hub-empty">{t("fulfillment.empty")}</p>:null}
     <details><summary>{t("shipment.unallocated")} ({remaining.reduce((total,line)=>total+line.remaining,0)})</summary><ul>{remaining.map(line=><li key={line.item}>
       <Link href={"/fulfillment/"+line.request}>{line.ref}</Link> · {line.store} · {line.code} × {line.remaining} · {t(("shipment.queue_"+line.reason) as TranslationKey)} · {date(new Date(line.updated))} · {line.owner??t("shipment.unassigned_staff")}
