@@ -41,3 +41,19 @@ it("displays both tire positions and retains the private follow-up question", ()
   expect(html).not.toContain(t("fit.axle"));
   expect(html).toMatch(/class="fit-primary" disabled/);
 });
+
+it("lists models with the same reviewed tyre size or engine as candidates, unchecked", () => {
+  const tyre: FitRow = { ...generator, sku: "tyre", name: "საბურავი კამერით 4.00-10", kind: "part", type: "TIRE", fields: ["tire"],
+    facts: { ...emptyFacts(), tire: "4.00-10" } };
+  const model = (sku: string, name: string, patch: Partial<FitRow["facts"]>): FitRow =>
+    ({ ...generator, sku, name, type: "MOTOBLOCK", fields: ["engine", "tire", "axle"], facts: { ...emptyFacts(), ...patch } });
+  const models = [model("a", "Hiromiki 170F", { tire: "4.00-10" }), model("b", "Buffalo 195F", { frontTire: "4.00-10", rearTire: "5.00-12" }),
+    model("c", "AGRI 177C", { tire: "6.00-12" })];
+  const html = renderToStaticMarkup(<FitmentEditor row={tyre} models={models} busy={false} save={async () => {}} close={() => {}} />);
+  expect(html).toContain("Hiromiki 170F");
+  expect(html).toContain("Buffalo 195F");
+  expect(html).not.toContain("AGRI 177C");
+  expect(html).toContain(t("fit.sameTire"));
+  expect(html).toContain(t("fit.showAllModels"));
+  expect(html).not.toContain("checked");
+});
