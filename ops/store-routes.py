@@ -34,9 +34,12 @@ def duplicate(source, primary, target):
             index += 1
         require(not depth, "UNBALANCED")
         block = source[start:index]
-        require(block.count(primary) == 1 and block.count("location ") == 1 and len(block)<8192, "UNEXPECTED_BLOCK")
+        require(block.count(primary) == block.count(path) in (1,2) and block.count("location ") == 1 and len(block)<8192, "UNEXPECTED_BLOCK")
         require("proxy_pass " in block and not re.search(r"(?im)^\s*return\s+404", block), "NO_PROXY")
-        clone = block.replace(path, prefix + target + "/" + name, 1)
+        if block.count(path) == 2:
+            require(re.search(r"proxy_pass\s+http://127\.0\.0\.1:3100" + re.escape(path) + ";",block), "UNEXPECTED_UPSTREAM")
+        clone = block.replace(path, prefix + target + "/" + name)
+        require(primary not in clone, "OLD_KEY")
         if prefix + target + "/" + name in source:
             require(source.count(clone) == 1, "EXISTING_MISMATCH")
         else:

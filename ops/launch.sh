@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Run from the release root on the host. No persistent changes without --apply.
-# Usage: bash ops/launch.sh <paired-domain> <admin-email> [--apply|--routes|--verify]
+# Usage: bash ops/launch.sh <paired-domain> <admin-email> [--apply|--routes|--points|--verify]
 set -Eeuo pipefail
 umask 077
 domain=${1:?domain}
 export LAUNCH_ACTOR_EMAIL=${2:?admin}
 op=${3:---dry}
-[[ $domain =~ ^[a-z0-9][a-z0-9.-]+$ && ( $op == --dry || $op == --apply || $op == --routes || $op == --verify ) ]]
+[[ $domain =~ ^[a-z0-9][a-z0-9.-]+$ && ( $op == --dry || $op == --apply || $op == --routes || $op == --points || $op == --verify ) ]]
 [[ -f ops/store-launch.mjs && -f ops/categories.sh ]]
 base="$HOME/khidi-deploy-checkpoints"
 mkdir -p "$base"
@@ -88,6 +88,11 @@ PY
   stats "$target"
   echo STORE_LAUNCH_VERIFIED
 }
+if [[ $op == --points ]]; then
+  node --env-file="$config" --import tsx ops/store-pickups.mjs "$domain"
+  node --env-file="$config" --import tsx ops/store-pickups.mjs "$domain" --apply
+  exit
+fi
 if [[ $op == --routes ]]; then
   [[ $(db_read "select count(*) from storefront_listings where enabled and storefront_id=(select id from storefronts where key='$key')") == 204 ]]
   node --env-file="$config" -e 'if(!(process.env.KHIDI_ADDITIONAL_ORDER_STOREFRONTS||"").split(",").includes(process.argv[1]))process.exit(1)' "$key"
