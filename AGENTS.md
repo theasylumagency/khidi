@@ -61,6 +61,7 @@ If two sources conflict and this list does not resolve it, stop and ask. Do not 
 | M8 Inventory core | Merged to `main` (PR #15); I6 disabled by Accepted ADR-013 |
 | M9 Reservations and fulfillment | Merged to `main` (PR #16), owner-reviewed; R8 deferred under ADR-014 |
 | M10 Reports, notifications and audit | Merged to `main` (PR #17) |
+| Catalog categories | Administrator-managed hierarchy and independent menu preferences under [ADR-026](docs/adr/ADR-026-category-management.md). |
 | Parts compatibility review | Owner-approved independent workspace and scoped store projection under [ADR-024](docs/adr/ADR-024-parts-compatibility-review.md). |
 | Accounting operation | Per-entity automatic mode and durable adapter delivery under [ADR-021](docs/adr/ADR-021-automatic-accounting-mode.md). |
 | Browse-only pilot assortment | Owner-approved legacy showcase for one paired store. See [ADR-019](docs/adr/ADR-019-browse-only-showcase.md). |

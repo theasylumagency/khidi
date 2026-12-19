@@ -1,3 +1,4 @@
+import { CATEGORY_LABELS } from "./categories.ts";
 import { SHIPMENT_LABELS } from "./shipments.ts";
 import { FITMENT_LABELS } from "./fitment.ts";
 import type { GranularPermission, SupportedLocale, UserRole } from "@khidi/shared";
@@ -1080,6 +1081,7 @@ export const DICTIONARY = {
     "delivery.fee": "ზღვარს ქვემოთ, ერთ შეკვეთაზე (₾)",
     "delivery.publish": "ტარიფის გამოქვეყნება",
     "delivery.saved": "ტარიფი გამოქვეყნებულია",
+    ...CATEGORY_LABELS,
     ...SHIPMENT_LABELS,
     ...FITMENT_LABELS,
     ...USER_LABELS,
@@ -1206,6 +1208,7 @@ export const DICTIONARY = {
     "delivery.fee": "ზღვარს ქვემოთ, ერთ შეკვეთაზე (₾)",
     "delivery.publish": "ტარიფის გამოქვეყნება",
     "delivery.saved": "ტარიფი გამოქვეყნებულია",
+    ...CATEGORY_LABELS,
     ...SHIPMENT_LABELS,
     ...FITMENT_LABELS,
     ...USER_LABELS,

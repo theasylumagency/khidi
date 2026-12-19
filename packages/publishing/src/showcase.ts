@@ -1,4 +1,4 @@
-import { reviewedFitment } from "./fitment.ts";
+import { publicCatalogDetails } from "./catalog-categories.ts";
 import { sql } from "drizzle-orm";
 import type { DbExecutor } from "@khidi/db";
 import { findConfidentialPhrase, getCanonicalConfidentialTerms, isPublicCanonicalText } from "@khidi/products";
@@ -135,11 +135,12 @@ export function shownAvailability(assortment: string | null, available: number |
 /** Stock and order eligibility use the same store, pool, vocabulary and editorial projection. */
 export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externalIds?: string[]) {
   if (!enabledShowcaseStore(storeKey)) throw new AppError("NOT_FOUND", "Showcase unavailable.");
-  const rows = await tx.execute<{ baseline: Baseline; approved_fields: ReviewedFields; eligible: boolean;
+  const rows = await tx.execute<{ assigned_category: string | null; baseline: Baseline; approved_fields: ReviewedFields; eligible: boolean;
     sku_id: string; allocation_id: string | null; pool_id: string | null; available: number | null; changed_at: string;
     price_id: string | null; price_kind: "SET" | "WITHDRAWN" | null; price_minor: number | null;
     price_currency: string | null; price_vat: boolean | null; assortment: string | null; photo_asset_keys: Record<string, string>; photo_previews: Record<string, Preview> }>(sql`
     SELECT v.baseline, v.approved_fields, v.sku_id, a.id AS allocation_id, pool.id AS pool_id,
+      c.key AS assigned_category,
       CASE WHEN NOT s.is_composed_bundle AND s.identity_confidence <> 'CONFLICT' THEN ab.available_to_sell END AS available,
       GREATEST(s.updated_at, v.reviewed_at, ab.updated_at, price.set_at) AS changed_at,
       price.id AS price_id, price.kind AS price_kind, price.base_price_minor AS price_minor,
@@ -154,6 +155,8 @@ export async function readShowcaseRows(tx: DbExecutor, storeKey: string, externa
       AND NOT EXISTS (SELECT 1 FROM storefront_canonical_activations ca
         WHERE ca.storefront_id=st.id AND ca.sku_id=s.id) AS eligible
     FROM catalog_v1_editorial v JOIN skus s ON s.id = v.sku_id
+    LEFT JOIN categories c ON c.id=s.category_id AND s.category_assigned_at IS NOT NULL
+      AND NOT c.is_unclassified AND c.archived_at IS NULL
     JOIN storefronts st ON st.key = ${storeKey} AND st.active
     LEFT JOIN stock_pools pool ON pool.id = st.availability_pool_id AND pool.active
     LEFT JOIN allocations a ON a.sku_id = s.id AND a.storefront_id = st.id AND a.pool_id = pool.id
@@ -209,7 +212,8 @@ async function readShowcaseCatalog(db: DbExecutor, authenticatedStoreKey: string
     const rows = await readShowcaseRows(tx, authenticatedStoreKey);
     const { schema_version, categories, product_types, brands, attribute_vocabulary,
       spec_vocabulary, quality_issue_labels } = source.metadata;
-    const products = rows.flatMap(row => row.product ? [row.product] : []);
+    const products = rows.flatMap(row => row.product
+      ? [{ ...row.product, category: row.assigned_category ?? row.product.category }] : []);
     const visibleIds = new Set(products.map(product => product.id));
     if (filterLinks) for (const product of products) product.editorial_links = product.editorial_links.filter(link => visibleIds.has(link.product_id));
     const generated = rows.reduce((latest,row) => Math.max(latest, new Date(row.changed_at).getTime()),
@@ -271,7 +275,7 @@ export async function storefrontHybridShowcase(db:DbExecutor,storeKey:string) {
       throw new AppError("PRECONDITION_FAILED","Catalog identity conflict.");
     const generated=Math.max(Date.parse(legacy.generated_at),Date.parse(canonical.generated_at),
       ...activations.map(a=>new Date(a.activated_at).getTime()));
-    return {...canonical,...await reviewedFitment(tx,products,new Date(generated).toISOString()),
+    return {...canonical,...await publicCatalogDetails(tx, canonical, products, new Date(generated).toISOString()),
       source:{...legacy.source,transition:"canonical_v1",canonical_activated_ids:activations.map(a=>a.external_id)}};
   },{isolationLevel:"repeatable read",accessMode:"read only"});
 }
@@ -279,6 +283,6 @@ export async function storefrontHybridShowcase(db:DbExecutor,storeKey:string) {
 export async function storefrontShowcase(db:DbExecutor, storeKey:string) {
   return db.transaction(async tx=>{
     const base=await readShowcaseCatalog(tx,storeKey);
-    return {...base,...await reviewedFitment(tx,base.products,base.generated_at)};
+    return {...base,...await publicCatalogDetails(tx, base, base.products, base.generated_at)};
   },{isolationLevel:"repeatable read",accessMode:"read only"});
 }

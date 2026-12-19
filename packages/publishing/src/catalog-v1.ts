@@ -1,4 +1,4 @@
-import { reviewedFitment } from "./fitment.ts";
+import { publicCatalogDetails } from "./catalog-categories.ts";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { DbExecutor } from "@khidi/db";
@@ -66,23 +66,16 @@ export async function readCanonicalCatalog(db: DbExecutor, storeId: string) {
         quality_issue_labels
       } = source.metadata;
       const types = new Map(product_types.map((t) => [t.id, t]));
-      const categoryMap = new Map(categories.map(c => [c.id, c]));
       const labels = new Map(spec_vocabulary.map((s) => [s.key, s.label]));
       const activated = new Map((await readCanonicalActivations(tx,storeId)).map(a=>[a.sku_id,a]));
       const products = [];
       for await (const { row, publicProduct, publicText } of eligibleCanonicalProducts(tx, storeId, product_types)) {
         // Extend the existing vocabularies only for eligible canonical products.
-        if (!categoryMap.has(row.category)) {
-          const category = { id: row.category, name: row.category_name, position: row.category_position, product_types: [] as string[] };
-          categories.push(category);
-          categoryMap.set(row.category, category);
-        }
         if (!types.has(row.type)) {
-          const type = { id: row.type, name: row.type_name, name_plural: row.type_name, category: row.category, facets: [] };
+          const type = { id: row.type, name: row.type_name, name_plural: row.type_name,
+            category: row.assigned ? row.type_default : row.category, facets: [] };
           product_types.push(type);
           types.set(row.type, type);
-          const category = categoryMap.get(row.category)!;
-          if (!category.product_types.includes(row.type)) category.product_types.push(row.type);
         }
         const options = new Map(
           evidenceFieldOptions({ attributeSchemaJson: row.type_attributes }).map((field) => [
@@ -191,6 +184,6 @@ export async function readCanonicalCatalog(db: DbExecutor, storeId: string) {
 export async function storefrontCatalogV1(db: DbExecutor, storeId: string) {
   return db.transaction(async tx => {
     const base = await readCanonicalCatalog(tx, storeId);
-    return {...base,...await reviewedFitment(tx,base.products,base.generated_at)};
+    return {...base,...await publicCatalogDetails(tx, base, base.products, base.generated_at)};
   }, {isolationLevel:"repeatable read",accessMode:"read only"});
 }

@@ -49,6 +49,7 @@ export default async function ProductsWorkspacePage({ searchParams }: {
         <h1>{t("content.catalog")}</h1>
         <div className="k-actions">
           {canCreateSku ? <a className="k-btn k-btn--primary" href="#new-sku">+ {t("ui.catalog.create")}</a> : null}
+          {principal.role === "ADMIN" ? <Link className="k-btn k-btn--secondary" href="/products/categories">{t("categories.title")}</Link> : null}
           {principal.role === "ADMIN" ? <Link className="k-btn k-btn--secondary" href="/products/configuration">{t("setup.subtypes")}</Link> : null}
         </div>
       </header>

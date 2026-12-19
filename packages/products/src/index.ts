@@ -1,5 +1,5 @@
 import { boundedRecord } from "@khidi/shared/input-limits";
-import { and, asc, desc, eq, exists, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   type AppDatabase,
@@ -58,6 +58,7 @@ import {
 } from "./identifiers.ts";
 
 export * from "./taxonomy.ts";
+export * from "./category-management.ts";
 export * from "./subtypes.ts";
 /** The primary choice is catalog configuration; existing reservations retain their snapshots. */
 export async function setPrimaryAccountingMapping(db:DbExecutor,actor:DomainActor,key:string,raw:unknown) {
@@ -231,7 +232,7 @@ export async function seedTaxonomyAndProductTypes(db: AppDatabase | DbExecutor):
 }
 
 export async function listCategories(db: AppDatabase | DbExecutor) {
-  return db.select().from(categories).orderBy(asc(categories.sortOrder), asc(categories.key));
+  return db.select().from(categories).where(isNull(categories.archivedAt)).orderBy(asc(categories.sortOrder), asc(categories.key));
 }
 
 export async function listProductTypes(db: AppDatabase | DbExecutor) {
