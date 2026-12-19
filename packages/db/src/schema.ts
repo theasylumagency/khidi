@@ -433,6 +433,8 @@ export const categories = pgTable("categories", {
   nameEn: text("name_en").notNull(),
   isUnclassified: boolean("is_unclassified").notNull().default(false),
   sortOrder: integer("sort_order").notNull().default(0),
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
@@ -488,6 +490,7 @@ export const skus = pgTable("skus", {
   categoryId: uuid("category_id")
     .notNull()
     .references(() => categories.id),
+  categoryAssignedAt: timestamp("category_assigned_at", { withTimezone: true }),
   canonicalSlug: text("canonical_slug"), // [C8] NULL at INTAKE, required at READY
   lifecycleState: text("lifecycle_state").notNull().default("INTAKE"),
   identityConfidence: text("identity_confidence").notNull().default("LOW"),

@@ -5,6 +5,23 @@ import { storefrontProduct } from "./storefront-api.ts";
 type Event=typeof outboxEvents.$inferSelect;
 export const catalogEventTypes=["PRODUCT_APPROVED","PRODUCT_UPDATED","PRODUCT_ARCHIVED","LISTING_CHANGED","PRICE_CHANGED","STOCK_CHANGED","ONLINE_AVAILABILITY_SET","IMAGE_UPDATED","IMAGE_PUBLICATION_CHANGED","EVIDENCE_UPDATED","CATALOG_FEEDBACK_SUBMITTED"];
 
+export const categoryRefresh = (event: Event) =>
+  event.eventType === "PRODUCT_UPDATED" && event.aggregateType === "category";
+
+/** Categories are common to all stores. A refresh never contains a category ID or a SKU.
+ * Exclude unconfigured hooks and stores with no current service credential.
+ */
+export async function categoryTargets(db: DbExecutor, event: Event, recipient?: string) {
+  return db.select({ id: storefronts.id }).from(storefronts).where(and(
+    eq(storefronts.active, true),
+    recipient ? eq(storefronts.id, recipient) : undefined,
+    event.storefrontId ? eq(storefronts.id, event.storefrontId) : undefined,
+    sql`${storefronts.webhookUrl} IS NOT NULL AND ${storefronts.webhookSecretEncrypted} IS NOT NULL`,
+    sql`EXISTS (SELECT 1 FROM storefront_api_keys k WHERE k.storefront_id = ${storefronts.id}
+      AND k.active AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now()))`
+  ));
+}
+
 /** Internal payload is used only to locate records, never forwarded to a consumer. */
 export async function eventProductIds(db:DbExecutor,event:Event) {
   let ids:string[]=[];
@@ -54,6 +71,8 @@ export async function projectWebhook(db:DbExecutor,event:Event,storefrontId:stri
     const [r]=await db.select().from(reservations).where(and(eq(reservations.id,event.aggregateId),eq(reservations.storefrontId,storefrontId)));
     if(r) data={reservationId:r.id,storefrontOrderRef:r.storefrontOrderRef,status:["RESERVED","COMMITTED","HANDED_OVER","EXPIRED","RELEASED","CANCELLED"].includes(String(event.payloadJson.status)) ? event.payloadJson.status : r.status,
       expiresAt:r.expiresAt.toISOString(),...(event.payloadJson.confirmation==="AUTO_ASSUMED" ? {confirmation:"AUTO_ASSUMED"} : {})};
+  } else if (categoryRefresh(event)) {
+    if ((await categoryTargets(db, event, storefrontId)).length) data = { refresh: true };
   } else if(catalogEventTypes.includes(event.eventType)) {
     const ids=await eventProductIds(db,event);
     if(await pilotCatalogEventTarget(db,event,ids)===storefrontId) data={refresh:true};

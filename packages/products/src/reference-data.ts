@@ -41,6 +41,8 @@ export async function applyReferenceCatalog(db:DbExecutor,apply=false) {
   const changes:{kind:string;key:string;fields:string[]}[]=[],changedTypes:string[]=[];
   for(const def of INITIAL_CATEGORIES) {
    const old=categoryRows.find(row=>row.key===def.key),id=old?.id??createUuidV7();ids.set(def.key,id);
+   // Reference upgrades must preserve admin-managed names, parents and order.
+   if(old?.updatedAt)continue;
    const values={nameKa:def.nameKa,nameEn:def.nameEn,isUnclassified:def.isUnclassified,sortOrder:def.sortOrder,parentId:null};
    const fields=old?Object.keys(values).filter(key=>!same(old[key as keyof typeof old],values[key as keyof typeof values])):Object.keys(values);
    if(!fields.length)continue;changes.push({kind:"category",key:def.key,fields});if(!apply)continue;
