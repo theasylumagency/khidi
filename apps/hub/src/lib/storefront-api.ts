@@ -2,7 +2,8 @@ import { acknowledgeAddress,requestDeliveryChange } from "@khidi/fulfillment/del
 import { enabledShowcaseStore } from "@khidi/shared";
 import { acceptDeliveryReceipt,verifyDriverContact,publicShipmentSnapshot } from "@khidi/fulfillment/shipments";
 import { readPaymentRouting } from "@khidi/fulfillment/payment-routing";
-import { pickupPoints, readDeliveryTariff } from "@khidi/fulfillment/delivery-tariff";
+import { storefrontTariff, storefrontDestinations } from "@khidi/fulfillment/zone-publication";
+import { pickupPoints } from "@khidi/fulfillment/delivery-tariff";
 import { NextResponse } from "next/server";
 import { type DbExecutor, getDb } from "@khidi/db";
 import { consumeStorefrontRateLimit, verifyStorefrontServiceCredential } from "@khidi/auth";
@@ -64,7 +65,10 @@ export async function handleStorefrontApi(request:Request,params:{store:string;r
     if (request.method === "GET" && resource === "showcase" && path.length === 1 && url.searchParams.size === 1 && url.searchParams.get("payments") === "routing")
       return apiJson(await readPaymentRouting(db, credential.storefrontId));
     if (request.method === "GET" && resource === "showcase" && path.length === 1 && url.searchParams.size === 1 && url.searchParams.get("delivery") === "tariff")
-      return apiJson({...await readDeliveryTariff(db),pickupPoints:(await pickupPoints(db,credential.storefrontId)).map(({id,name,address,hours})=>({id,name,address,hours}))});
+      return apiJson({...await storefrontTariff(db),pickupPoints:(await pickupPoints(db,credential.storefrontId)).map(({id,name,address,hours})=>({id,name,address,hours}))});
+    if (request.method === "GET" && resource === "showcase" && path.length === 1 &&
+        url.searchParams.size === 2 && url.searchParams.get("delivery") === "destinations" && url.searchParams.has("revision"))
+      return apiJson(await storefrontDestinations(db,url.searchParams.get("revision")));
     if (request.method === "GET" && resource === "showcase" && path.length === 1 && url.searchParams.size === 1 && url.searchParams.has("shipments"))
       return apiJson(await publicShipmentSnapshot(db,parseInput(z.string().uuid(),url.searchParams.get("shipments")),credential.storefrontId));
     const query=parseInput(collectionQuerySchema,Object.fromEntries(url.searchParams));

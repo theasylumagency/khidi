@@ -17,13 +17,15 @@ export async function readDeliveryTariff(db: DbExecutor): Promise<DeliveryTariff
 }
 
 export async function setDeliveryTariff(db: DbExecutor, staff: {type:"USER";userId:string}, key:string, raw:unknown) {
-  const input = parseInput(change, raw);
-  return workflowCommand(db, staff, "delivery-tariff", key, input, async ctx => {
+  const { replaceZones, ...input } = parseInput(change.extend({replaceZones:z.literal(true).optional()}), raw);
+  return workflowCommand(db, staff, "delivery-tariff", key, { ...input, replaceZones }, async ctx => {
     const user = await assertFulfillmentOfficeAccess(ctx.tx, staff);
     if (user.role !== "ADMIN") throw new AppError("FORBIDDEN", "Administrator required.");
     await ctx.tx.execute(sql`select pg_advisory_xact_lock(hashtext('delivery-tariff'))`);
     const before = await readDeliveryTariff(ctx.tx);
     if (before.revision !== input.revision) throw new AppError("CONFLICT", "Tariff has changed.");
+    const zonal = await ctx.tx.execute(sql`select 1 from delivery_zone_publications where tariff_revision=${before.revision}`);
+    if (zonal.rowCount && !replaceZones) throw new AppError("PRECONDITION_FAILED", "Confirm reverting to a flat fee.");
     const id = createUuidV7();
     const after = { ...input, revision: before.revision + 1 };
     await ctx.tx.execute(sql`insert into delivery_tariffs (id, revision, threshold_minor, fee_minor)
