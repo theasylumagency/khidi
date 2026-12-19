@@ -33,7 +33,7 @@ asking the reviewer to type them again would repeat work she has done.
 
 ## Migration
 
-`0079_catalog_feedback_line_transfers.sql`: the table (append-only), the apply function, the view,
+`0090_catalog_feedback_line_transfers.sql`: the table (append-only), the apply function, the view,
 and the owner-approved list of 75 rows for 55 products (70 answers, 5 corrections). The list is
 matched by WordPress ID and entry revision; where the named submission does not exist, nothing is
 inserted.
